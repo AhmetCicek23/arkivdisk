@@ -297,7 +297,11 @@ export async function executeOperationPlan(
         targetPath: item.targetPath,
         action: transferAction,
       },
-      effectiveSettings,
+      {
+        settings: effectiveSettings,
+        // Kalıcı kaynak silme yok; taşıma = kopya (+ isteğe bağlı recycle ayrı API)
+        moveSourcePolicy: "keep",
+      },
     );
     results.push(result);
     update.run(

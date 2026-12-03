@@ -1,7 +1,8 @@
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { AppSettings } from "./settings.js";
-import { assertDestructiveAllowed } from "./settings.js";
+import type { AppDatabase } from "./db/database.js";
+import { moveToRecycle } from "./recycle.js";
 
 export type TransferAction = "copy" | "move" | "skip";
 
@@ -17,14 +18,29 @@ export interface TransferResult {
   message: string;
 }
 
+export interface TransferOptions {
+  settings: AppSettings;
+  /** move sonrası kaynak: asla kalıcı silme; recycle veya bırak */
+  moveSourcePolicy?: "keep" | "recycle_preview" | "recycle";
+  db?: AppDatabase;
+  recycleRoot?: string;
+}
+
 /**
  * Güvenli transfer: varsayılan dry-run.
- * move = kopyala + doğrula + (ayrı onaylı) sil — silme bu MVP'de uygulanmaz.
+ * move = kopyala (+ isteğe bağlı geri dönüşüm önizlemesi). Kalıcı kaynak silme YOK.
  */
 export async function executeTransfer(
   item: TransferItem,
-  settings: AppSettings,
+  settingsOrOptions: AppSettings | TransferOptions,
 ): Promise<TransferResult> {
+  const options: TransferOptions =
+    "settings" in settingsOrOptions
+      ? settingsOrOptions
+      : { settings: settingsOrOptions };
+  const settings = options.settings;
+  const movePolicy = options.moveSourcePolicy ?? "keep";
+
   if (item.action === "skip") {
     return { item, status: "skipped", message: "Kullanıcı atladı." };
   }
@@ -33,25 +49,54 @@ export async function executeTransfer(
     return {
       item,
       status: "dry_run",
-      message: `Dry-run: ${item.action} ${item.sourcePath} → ${item.targetPath}`,
+      message: `Dry-run: ${item.action} ${item.sourcePath} → ${item.targetPath}${
+        item.action === "move"
+          ? ` (kaynak: ${movePolicy}; kalıcı silme yok)`
+          : ""
+      }`,
     };
-  }
-
-  if (item.action === "move") {
-    assertDestructiveAllowed(settings, "taşıma-kaynak-silme");
   }
 
   try {
     await mkdir(path.dirname(item.targetPath), { recursive: true });
     await copyFile(item.sourcePath, item.targetPath);
+
     if (item.action === "move") {
+      if (movePolicy === "keep") {
+        return {
+          item,
+          status: "copied",
+          message:
+            "Taşıma: hedefe kopyalandı; kaynak bilerek bırakıldı (kalıcı silme kapalı).",
+        };
+      }
+
+      if (!options.db || !options.recycleRoot) {
+        return {
+          item,
+          status: "copied",
+          message:
+            "Taşıma: kopyalandı; geri dönüşüm için db/recycleRoot yok — kaynak duruyor.",
+        };
+      }
+
+      const recycle = await moveToRecycle(options.db, {
+        sourcePath: item.sourcePath,
+        recycleRoot: options.recycleRoot,
+        settings:
+          movePolicy === "recycle_preview"
+            ? { ...settings, dryRun: true }
+            : settings,
+        recordPreview: true,
+      });
+
       return {
         item,
-        status: "copied",
-        message:
-          "Hedefe kopyalandı; kaynak silme ayrı onay ve doğrulama sonrası yapılır (henüz otomatik değil).",
+        status: recycle.dryRun ? "copied" : "moved",
+        message: `Taşıma: kopyalandı. ${recycle.message}`,
       };
     }
+
     return { item, status: "copied", message: "Kopyalandı." };
   } catch (err) {
     return {

@@ -9,8 +9,11 @@ import { fileURLToPath } from "node:url";
 import readline from "node:readline";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const coreDist =
+  process.env.DISK_YONETIMI_CORE_DIST ||
+  path.join(rootDir, "packages", "core", "dist");
 const core = await import(
-  pathToFileURL(path.join(rootDir, "packages", "core", "dist", "index.js")).href
+  pathToFileURL(path.join(coreDist, "index.js")).href
 );
 
 const TESTDATA = path.join(rootDir, "testdata");

@@ -1,21 +1,11 @@
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 const readline = require("node:readline");
-
-const NODE =
-  process.env.DISK_YONETIMI_NODE ||
-  (process.platform === "win32"
-    ? "C:\\Program Files\\nodejs\\node.exe"
-    : "node");
-
-const SERVICE = path.join(
-  __dirname,
-  "..",
-  "..",
-  "..",
-  "scripts",
-  "scan-service.mjs",
-);
+const {
+  resolveNodeBinary,
+  resolveServiceScript,
+  resolveCoreDist,
+} = require("./runtime-paths.cjs");
 
 class ScanBridge {
   constructor() {
@@ -23,6 +13,7 @@ class ScanBridge {
     this.rl = null;
     this.listeners = new Set();
     this.ready = null;
+    this.runtimeInfo = null;
   }
 
   onEvent(fn) {
@@ -37,10 +28,22 @@ class ScanBridge {
   ensureStarted() {
     if (this.child) return this.ready;
 
-    this.child = spawn(NODE, [SERVICE], {
+    const node = resolveNodeBinary();
+    const service = resolveServiceScript();
+    const coreDist = resolveCoreDist();
+    this.runtimeInfo = { ...node, service, coreDist };
+
+    const env = {
+      ...process.env,
+      ...(node.env || {}),
+      DISK_YONETIMI_CORE_DIST: coreDist,
+      DISK_YONETIMI_RESOURCES: process.resourcesPath || "",
+    };
+
+    this.child = spawn(node.bin, [service], {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      env: { ...process.env },
+      env,
     });
 
     this.child.stderr.on("data", (buf) => {
@@ -67,13 +70,17 @@ class ScanBridge {
     this.ready = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         off();
-        reject(new Error("Tarama servisi zaman aşımı."));
-      }, 15000);
+        reject(
+          new Error(
+            `Tarama servisi zaman aşımı (mode=${node.mode}, bin=${node.bin}).`,
+          ),
+        );
+      }, 20000);
       const off = this.onEvent((event) => {
         if (event.type === "ready") {
           clearTimeout(timeout);
           off();
-          resolve(event);
+          resolve({ ...event, runtime: this.runtimeInfo });
         }
       });
     });
@@ -116,4 +123,4 @@ class ScanBridge {
   }
 }
 
-module.exports = { ScanBridge, NODE, SERVICE };
+module.exports = { ScanBridge, resolveNodeBinary, resolveServiceScript };

@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { photoCategoryFolder, readPhotoExif } from "./exif.js";
 
 export type MediaKind =
   | "photo"
@@ -99,38 +100,6 @@ function sniffFormat(buf: Buffer): { format: string; mime: string } | null {
   return null;
 }
 
-/** Minimal JPEG EXIF/APP1 tarama — tam parser değil; iskelet. */
-function peekJpegMetadata(
-  buf: Buffer,
-): Record<string, string | number | boolean | null> {
-  const meta: Record<string, string | number | boolean | null> = {
-    hasExifApp1: false,
-    softOrientation: null,
-  };
-  if (!(buf[0] === 0xff && buf[1] === 0xd8)) return meta;
-  let offset = 2;
-  while (offset + 4 < buf.length) {
-    if (buf[offset] !== 0xff) break;
-    const marker = buf[offset + 1]!;
-    const size = buf.readUInt16BE(offset + 2);
-    if (marker === 0xe1) {
-      const start = offset + 4;
-      const head = buf.toString("ascii", start, start + 4);
-      meta.hasExifApp1 = head === "Exif";
-      // Orientation tag 0x0112 araması (kaba)
-      const slice = buf.subarray(start, Math.min(buf.length, start + size));
-      const idx = slice.indexOf(Buffer.from([0x01, 0x12]));
-      if (idx >= 0 && idx + 8 < slice.length) {
-        meta.softOrientation = slice.readUInt16BE(idx + 8);
-      }
-      break;
-    }
-    if (marker === 0xda) break; // SOS
-    offset += 2 + size;
-  }
-  return meta;
-}
-
 export async function classifyFile(filePath: string): Promise<ClassificationResult> {
   const extension = path.extname(filePath).toLowerCase();
   const notes: string[] = [];
@@ -162,12 +131,33 @@ export async function classifyFile(filePath: string): Promise<ClassificationResu
       } else {
         confidence = "high";
       }
-      if (sniff.format === "jpeg") {
-        Object.assign(metadata, peekJpegMetadata(head));
+      if (sniff.format === "jpeg" || sniff.format === "png") {
         kind = "photo";
-        categoryFolder = "Fotograflar";
+        const exif = await readPhotoExif(filePath);
+        metadata.dateTaken = exif.dateTaken;
+        metadata.dateTakenYear = exif.dateTakenYear;
+        metadata.dateTakenMonth = exif.dateTakenMonth;
+        metadata.cameraMake = exif.cameraMake;
+        metadata.cameraModel = exif.cameraModel;
+        metadata.lensModel = exif.lensModel;
+        metadata.orientation = exif.orientation;
+        metadata.gpsLatitude = exif.gpsLatitude;
+        metadata.gpsLongitude = exif.gpsLongitude;
+        metadata.software = exif.software;
+        categoryFolder = photoCategoryFolder(exif);
+        if (exif.dateTaken) {
+          notes.push(`Çekim tarihi: ${exif.dateTaken}`);
+          confidence = "high";
+        } else {
+          notes.push("EXIF tarih yok; genel Fotograflar klasörü.");
+        }
+        if (exif.cameraMake || exif.cameraModel) {
+          notes.push(
+            `Kamera: ${[exif.cameraMake, exif.cameraModel].filter(Boolean).join(" ")}`,
+          );
+        }
       }
-      if (sniff.format === "png" || sniff.format === "bmp") {
+      if (sniff.format === "bmp") {
         kind = "photo";
         categoryFolder = "Fotograflar";
       }

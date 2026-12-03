@@ -499,6 +499,9 @@ export function App() {
             >
               Onayla + gerçek sandbox kopya
             </button>
+            <span className="pill">
+              Taşıma = kopya; kaynak silme kapalı (recycle önizleme ayrı)
+            </span>
             <button
               type="button"
               className="btn ghost"

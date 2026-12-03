@@ -14,5 +14,6 @@ export * from "./operation-plan.js";
 export * from "./recycle.js";
 export * from "./safe-paths.js";
 export * from "./classify.js";
+export * from "./exif.js";
 export * from "./db/schema.js";
 export * from "./db/database.js";
