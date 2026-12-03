@@ -9,6 +9,14 @@ contextBridge.exposeInMainWorld("diskYonetimi", {
   resumeScan: () => ipcRenderer.invoke("scan:resume"),
   cancelScan: () => ipcRenderer.invoke("scan:cancel"),
   listDuplicates: () => ipcRenderer.invoke("duplicates:list"),
+  analyzeSimilar: (options) => ipcRenderer.invoke("similar:analyze", options),
+  listSimilar: () => ipcRenderer.invoke("similar:list"),
+  createPlan: (options) => ipcRenderer.invoke("plan:create", options),
+  approvePlan: (planId) => ipcRenderer.invoke("plan:approve", planId),
+  executePlan: (planId) => ipcRenderer.invoke("plan:execute", planId),
+  listRecycle: () => ipcRenderer.invoke("recycle:list"),
+  previewRecycle: (sourcePath) =>
+    ipcRenderer.invoke("recycle:preview", sourcePath),
   onScanProgress: (handler) => {
     const listener = (_event, progress) => handler(progress);
     ipcRenderer.on("scan:progress", listener);

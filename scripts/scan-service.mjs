@@ -24,18 +24,26 @@ function send(obj) {
   process.stdout.write(JSON.stringify(obj) + "\n");
 }
 
-function assertSafeRoot(rootPath) {
+const DATA_DIR = path.join(rootDir, ".data");
+
+function assertUnderAllowed(rootPath, label = "yol") {
   const resolved = path.resolve(rootPath);
-  const allowed = path.resolve(TESTDATA);
-  if (
-    resolved !== allowed &&
-    !resolved.toLowerCase().startsWith(allowed.toLowerCase() + path.sep)
-  ) {
+  const allowedRoots = [path.resolve(TESTDATA), path.resolve(DATA_DIR)];
+  const ok = allowedRoots.some(
+    (allowed) =>
+      resolved === allowed ||
+      resolved.toLowerCase().startsWith(allowed.toLowerCase() + path.sep),
+  );
+  if (!ok) {
     throw new Error(
-      `Güvenlik: tarama yalnızca testdata altında izinli: ${allowed}`,
+      `Güvenlik: ${label} yalnızca testdata veya .data altında izinli.`,
     );
   }
   return resolved;
+}
+
+function assertSafeRoot(rootPath) {
+  return assertUnderAllowed(rootPath, "tarama kökü");
 }
 
 function ensureDb(dbPath) {
@@ -114,6 +122,111 @@ async function handle(msg) {
       const database = ensureDb(msg.dbPath);
       const groups = core.listDuplicateGroupsFromDb(database);
       send({ type: "duplicates", groups });
+      break;
+    }
+    case "similar:analyze": {
+      const database = ensureDb(msg.dbPath);
+      const groups = await core.analyzeSimilarImages(database, {
+        threshold: msg.threshold ?? core.DEFAULT_SETTINGS.similarityThreshold,
+      });
+      send({
+        type: "similar",
+        groups: groups.map((g) => ({
+          id: g.id,
+          threshold: g.threshold,
+          members: g.members.map((m) => ({
+            id: m.id,
+            path: m.path,
+            hash:
+              typeof m.hash === "bigint"
+                ? m.hash.toString(16).padStart(16, "0")
+                : String(m.hash),
+          })),
+        })),
+      });
+      break;
+    }
+    case "similar:list": {
+      const database = ensureDb(msg.dbPath);
+      send({
+        type: "similar",
+        groups: core.listSimilarityGroupsFromDb(database),
+      });
+      break;
+    }
+    case "plan:create": {
+      const database = ensureDb(msg.dbPath);
+      const targetRoot = assertUnderAllowed(
+        msg.targetRoot || path.join(DATA_DIR, "preview-target"),
+        "hedef",
+      );
+      const plan = core.createPlanFromIndexedFiles(database, {
+        targetRoot,
+        dryRun: msg.dryRun !== false,
+        defaultAction: msg.defaultAction || "copy",
+      });
+      send({ type: "plan", plan });
+      break;
+    }
+    case "plan:get": {
+      const database = ensureDb(msg.dbPath);
+      const plan = core.loadOperationPlan(database, msg.planId);
+      if (!plan) throw new Error("Plan bulunamadı.");
+      send({ type: "plan", plan });
+      break;
+    }
+    case "plan:approve": {
+      const database = ensureDb(msg.dbPath);
+      core.approveOperationPlan(database, msg.planId);
+      const plan = core.loadOperationPlan(database, msg.planId);
+      send({ type: "plan", plan });
+      break;
+    }
+    case "plan:execute": {
+      const database = ensureDb(msg.dbPath);
+      const settings = {
+        ...core.DEFAULT_SETTINGS,
+        dryRun: msg.dryRun !== false ? true : false,
+      };
+      // Güvenlik: UI'dan gelse bile varsayılan dry-run zorla açık tutulabilir
+      if (msg.forceRealWrite === true) {
+        throw new Error(
+          "Gerçek yazma bu sürümde kapalı. Yalnızca dry-run desteklenir.",
+        );
+      }
+      settings.dryRun = true;
+      const result = await core.executeOperationPlan(
+        database,
+        msg.planId,
+        settings,
+      );
+      send({
+        type: "plan_executed",
+        dryRun: result.dryRun,
+        results: result.results,
+        plan: core.loadOperationPlan(database, msg.planId),
+      });
+      break;
+    }
+    case "recycle:list": {
+      const database = ensureDb(msg.dbPath);
+      send({ type: "recycle", items: core.listRecycleItems(database) });
+      break;
+    }
+    case "recycle:preview": {
+      const database = ensureDb(msg.dbPath);
+      const sourcePath = assertUnderAllowed(msg.sourcePath, "kaynak");
+      const recycleRoot = assertUnderAllowed(
+        msg.recycleRoot || path.join(DATA_DIR, "recycle"),
+        "geri dönüşüm",
+      );
+      const out = await core.moveToRecycle(database, {
+        sourcePath,
+        recycleRoot,
+        settings: core.DEFAULT_SETTINGS,
+        recordPreview: true,
+      });
+      send({ type: "recycle_preview", ...out });
       break;
     }
     case "settings":

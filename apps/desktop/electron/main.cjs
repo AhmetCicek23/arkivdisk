@@ -133,6 +133,92 @@ function registerIpc() {
     );
     return event.groups;
   });
+
+  ipcMain.handle("similar:analyze", async (_evt, options = {}) => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "similar:analyze",
+      { dbPath, threshold: options.threshold },
+      "similar",
+      120000,
+    );
+    return event.groups;
+  });
+
+  ipcMain.handle("similar:list", async () => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "similar:list",
+      { dbPath },
+      "similar",
+      30000,
+    );
+    return event.groups;
+  });
+
+  ipcMain.handle("plan:create", async (_evt, options = {}) => {
+    ensureDataDir();
+    const targetRoot =
+      options.targetRoot || path.join(dataDir, "preview-target");
+    const event = await bridge.request(
+      "plan:create",
+      {
+        dbPath,
+        targetRoot,
+        dryRun: true,
+        defaultAction: options.defaultAction || "copy",
+      },
+      "plan",
+      60000,
+    );
+    return event.plan;
+  });
+
+  ipcMain.handle("plan:approve", async (_evt, planId) => {
+    const event = await bridge.request(
+      "plan:approve",
+      { dbPath, planId },
+      "plan",
+      30000,
+    );
+    return event.plan;
+  });
+
+  ipcMain.handle("plan:execute", async (_evt, planId) => {
+    const event = await bridge.request(
+      "plan:execute",
+      { dbPath, planId, dryRun: true },
+      "plan_executed",
+      120000,
+    );
+    return event;
+  });
+
+  ipcMain.handle("recycle:list", async () => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "recycle:list",
+      { dbPath },
+      "recycle",
+      30000,
+    );
+    return event.items;
+  });
+
+  ipcMain.handle("recycle:preview", async (_evt, sourcePath) => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "recycle:preview",
+      {
+        dbPath,
+        sourcePath,
+        recycleRoot: path.join(dataDir, "recycle"),
+      },
+      "recycle_preview",
+      30000,
+    );
+    return event;
+  });
 }
 
 app.whenReady().then(() => {

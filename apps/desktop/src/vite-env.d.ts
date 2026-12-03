@@ -38,6 +38,48 @@ interface DuplicateGroupView {
   }>;
 }
 
+interface SimilarGroupView {
+  id: string;
+  threshold?: number;
+  method?: string;
+  members: Array<{
+    id?: string;
+    fileId?: string;
+    path?: string;
+    fullPath?: string;
+    name?: string;
+    hash?: string;
+    phash?: string | null;
+  }>;
+}
+
+interface OperationPlanView {
+  id: string;
+  status: string;
+  dryRun: boolean;
+  createdAt: string;
+  approvedAt: string | null;
+  targetRoot: string;
+  itemCount: number;
+  items: Array<{
+    id: string;
+    sourcePath: string;
+    targetPath: string;
+    action: string;
+    status: string;
+    category: string | null;
+  }>;
+}
+
+interface RecycleItemView {
+  id: string;
+  originalPath: string;
+  recyclePath: string;
+  sizeBytes: number | null;
+  deletedAt: string;
+  restoredAt: string | null;
+}
+
 interface DiskYonetimiApi {
   getMeta: () => Promise<{
     name: string;
@@ -63,6 +105,24 @@ interface DiskYonetimiApi {
   resumeScan: () => Promise<{ ok: boolean }>;
   cancelScan: () => Promise<{ ok: boolean }>;
   listDuplicates: () => Promise<DuplicateGroupView[]>;
+  analyzeSimilar: (options?: { threshold?: number }) => Promise<SimilarGroupView[]>;
+  listSimilar: () => Promise<SimilarGroupView[]>;
+  createPlan: (options?: {
+    targetRoot?: string;
+    defaultAction?: string;
+  }) => Promise<OperationPlanView>;
+  approvePlan: (planId: string) => Promise<OperationPlanView>;
+  executePlan: (planId: string) => Promise<{
+    dryRun: boolean;
+    results: Array<{ status: string; message: string }>;
+    plan: OperationPlanView;
+  }>;
+  listRecycle: () => Promise<RecycleItemView[]>;
+  previewRecycle: (sourcePath: string) => Promise<{
+    dryRun: boolean;
+    message: string;
+    item: RecycleItemView;
+  }>;
   onScanProgress: (handler: (progress: ScanProgressView) => void) => () => void;
 }
 
