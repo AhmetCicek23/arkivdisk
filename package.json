@@ -1,0 +1,26 @@
+{
+  "name": "disk-yonetimi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Çoklu disk tarama, mükerrer analizi ve güvenli arşivleme",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:core": "npm run build -w @disk-yonetimi/core",
+    "test": "npm run test -w @disk-yonetimi/core",
+    "test:core": "npm run test -w @disk-yonetimi/core",
+    "dev": "npm run dev -w @disk-yonetimi/desktop",
+    "build": "npm run build -w @disk-yonetimi/core && npm run build -w @disk-yonetimi/desktop",
+    "typecheck": "npm run typecheck -w @disk-yonetimi/core && npm run typecheck -w @disk-yonetimi/desktop"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "electron@35.7.5": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true
+  }
+}
