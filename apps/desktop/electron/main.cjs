@@ -286,6 +286,39 @@ function registerIpc() {
     );
     return event.state;
   });
+
+  ipcMain.handle("history:list", async (_evt, options = {}) => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "history:list",
+      { dbPath, limit: options.limit ?? 100 },
+      "history",
+      30000,
+    );
+    return event.events;
+  });
+
+  ipcMain.handle("versions:analyze", async () => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "versions:analyze",
+      { dbPath },
+      "versions",
+      60000,
+    );
+    return event.families;
+  });
+
+  ipcMain.handle("versions:list", async () => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "versions:list",
+      { dbPath },
+      "versions",
+      30000,
+    );
+    return event.families;
+  });
 }
 
 app.whenReady().then(() => {

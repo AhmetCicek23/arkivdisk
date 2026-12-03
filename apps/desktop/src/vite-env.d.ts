@@ -97,6 +97,28 @@ interface RecycleItemView {
   restoredAt: string | null;
 }
 
+interface HistoryEventView {
+  id: string;
+  planId: string | null;
+  itemId: string | null;
+  eventType: string;
+  detail: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+interface VersionFamilyView {
+  id: string;
+  groupKey: string;
+  reason: string;
+  members: Array<{
+    fileId: string;
+    name: string;
+    fullPath: string;
+    sizeBytes: number;
+    hash: string | null;
+  }>;
+}
+
 interface DiskYonetimiApi {
   getMeta: () => Promise<{
     name: string;
@@ -177,6 +199,9 @@ interface DiskYonetimiApi {
     presentDrives: Array<{ id: string; rootPath: string; letter?: string }>;
     wasPausedForDisconnect?: boolean;
   }) => Promise<DiskLinkStateView>;
+  listHistory: (options?: { limit?: number }) => Promise<HistoryEventView[]>;
+  analyzeVersions: () => Promise<VersionFamilyView[]>;
+  listVersions: () => Promise<VersionFamilyView[]>;
   onScanProgress: (handler: (progress: ScanProgressView) => void) => () => void;
 }
 

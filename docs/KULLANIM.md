@@ -1,45 +1,62 @@
-# Disk Yönetimi — sabah demosu (kısa)
+# Disk Yönetimi — sabah demosu
 
-Kök: `C:\dosyaduzenleme` · Dal: `cursor/disk-yonetimi-iskelet-b547`
+Kök: `C:\dosyaduzenleme` · Dal: `cursor/disk-yonetimi-iskelet-b547` · Sürüm: 0.1.0
 
-## Güvenli varsayılanlar
+Bu not Ahmet’in sabah hızlı denemesi içindir. Uygulama **kararlı MVP**; yeni büyük özellik beklenmez.
 
-- **Dry-run açık** — gerçek yazma yok
-- Kullanıcı diskine yazma / format / kalıcı silme **yok**
-- Gerçek kopya veya recycle taşıma: yalnız sandbox (`testdata`, `.data`, `%TEMP%\disk-yonetimi-sandbox*`) + onay cümlesi `GERCEK_KOPYA_ONAY`
+## Güvenli sınırlar (değişmez)
 
-## Uygulamayı açma
+- **Dry-run varsayılan** — onay olmadan gerçek yazma yok
+- **Kullanıcı diskine yazma yok** — yalnız `testdata`, `.data`, `%TEMP%\disk-yonetimi-sandbox*`
+- **Format yok** · **kalıcı silme yok**
+- Gerçek sandbox işlemleri için onay cümlesi: `GERCEK_KOPYA_ONAY`
+- Kod imzası yok (sertifika yok) — SmartScreen uyarısı normal
 
-### Geliştirme (`dev:app`)
+## Nasıl açılır
+
+### A) Unpacked exe (en hızlı)
+
+```
+C:\dosyaduzenleme\apps\desktop\release\win-unpacked\DiskYonetimi.exe
+```
+
+Pencere başlığı: **Disk Yönetimi**.
+
+### B) Geliştirme
 
 ```powershell
 cd C:\dosyaduzenleme
 npm run build:core
-npm run dev:app -w @disk-yonetimi/desktop
+npm run dev:app
 ```
 
-Vite `127.0.0.1:5173` + Electron penceresi açılır.
+### C) Installer / portable (isteğe bağlı)
 
-### Unpacked exe (paket demosu)
+`apps\desktop\release\`
 
-```powershell
-C:\dosyaduzenleme\apps\desktop\release\win-unpacked\DiskYonetimi.exe
-```
+- `DiskYonetimi-0.1.0-x64.exe` (NSIS)
+- `DiskYonetimi-Portable-0.1.0.exe`
+- `DiskYonetimi-0.1.0-x64.zip`
 
-Installer / portable / zip: `apps\desktop\release\` (`DiskYonetimi-0.1.0-x64.exe`, `…-Portable-…`, `…-x64.zip`).
+> Not: Phase7 sonrası yalnız `win-unpacked` yeniden paketlendi olabilir. Installer eski kalırsa `npm run dist` ile yenilenir; demo için unpacked yeterli.
 
-## Demo akışı (2–3 dk)
+## Nasıl dene (≈5 dk)
 
-1. **Diskler** — salt okunur liste; isteğe bağlı **Kaynak / Hedef** işaretle (yalnız seçim; diske yazılmaz)
-2. **Tarama** — kaynak olarak `testdata`; pause/cancel; bağlantı kesilirse güvenli durdurma banner’ı (iskelet)
-3. **Mükerrer / benzer** — SHA-256 + JPEG/PNG dHash
-4. **Plan / sınıflandır** — dry-run; PDF/Word hafif ipuçları (OCR yok); video ftyp/mvhd
-5. **Geri dönüşüm** — taşıma + **geri al** (dry-run veya onaylı sandbox); kalıcı silme yok
+1. **Dashboard** — disk listesi (salt okunur). İstersen Kaynak / Hedef işaretle (yalnız seçim; diske yazılmaz).
+2. **Fixture tara** — `testdata` taranır; pause/cancel dene.
+3. **Mükerrerler / Benzer** — SHA-256 ve dHash grupları; silme yok.
+4. **Sürümler** — aynı isim ailesi + boyut/hash yakınlığı adayları; silme yok.
+5. **Plan** — dry-run önizleme; isteğe bağlı onaylı sandbox kopya.
+6. **Sınıflandır** — foto EXIF, video ftyp/mvhd, PDF/Word hafif ipuçları (OCR yok).
+7. **Geri dönüşüm** — dry-run veya onaylı sandbox taşıma + **geri al**; kalıcı silme yok.
+8. **Geçmiş** — tarama/plan/kopya/recycle olayları (SQLite).
 
+Bağlantı kesilme: seçili kaynak/hedef kaybolursa üstte güvenli durdurma banner’ı (iskelet).
 
-## İkon / imza
+## Test durumu
 
-- İkon: `apps/desktop/build/icon.ico` (`node scripts/generate-icon.mjs`)
-- Kod imzası **yok** — sertifika yok; `signAndEditExecutable: false` (SmartScreen uyarısı normal)
+`npm test` → core **32/32** yeşil (son commit).
 
-Ayrıntılı paket notları: [PAKETLEME.md](./PAKETLEME.md) · güvenlik: [GUVENLIK.md](./GUVENLIK.md)
+## Sabah sonrası backlog
+
+Bkz. plan: sertifika imza, gerçek çoklu-disk tarama, OCR, richer video, restore cilası — **şimdi başlatılmadı**.

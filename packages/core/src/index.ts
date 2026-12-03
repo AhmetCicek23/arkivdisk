@@ -14,6 +14,7 @@ export * from "./operation-plan.js";
 export * from "./recycle.js";
 export * from "./document-meta.js";
 export * from "./disk-link.js";
+export * from "./history.js";
 export * from "./safe-paths.js";
 export * from "./classify.js";
 export * from "./exif.js";

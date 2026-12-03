@@ -6,7 +6,9 @@ type Tab =
   | "duplicates"
   | "similar"
   | "plan"
-  | "recycle";
+  | "recycle"
+  | "history"
+  | "versions";
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";
@@ -24,8 +26,10 @@ const TABS: Array<[Tab, string]> = [
   ["scan", "Tarama"],
   ["duplicates", "Mükerrerler"],
   ["similar", "Benzer"],
+  ["versions", "Sürümler"],
   ["plan", "İşlem Planı"],
   ["recycle", "Geri Dönüşüm"],
+  ["history", "Geçmiş"],
 ];
 
 export function App() {
@@ -61,6 +65,8 @@ export function App() {
   const [targetId, setTargetId] = useState<string | null>(null);
   const [linkState, setLinkState] = useState<DiskLinkStateView | null>(null);
   const [pausedForDisconnect, setPausedForDisconnect] = useState(false);
+  const [history, setHistory] = useState<HistoryEventView[]>([]);
+  const [versions, setVersions] = useState<VersionFamilyView[]>([]);
   const hasApi = typeof window !== "undefined" && !!window.diskYonetimi;
 
   const titles: Record<Tab, string> = {
@@ -68,8 +74,10 @@ export function App() {
     scan: "Tarama Merkezi",
     duplicates: "Mükerrer Dosyalar",
     similar: "Benzer Görseller",
+    versions: "Olası Sürüm Aileleri",
     plan: "İşlem Planı / Ön İzleme",
     recycle: "Geri Dönüşüm Kutusu",
+    history: "İşlem Geçmişi",
   };
 
   const ledes: Record<Tab, string> = {
@@ -80,9 +88,13 @@ export function App() {
       "Korunacak kopyayı seçin. Silme yok; yalnızca onaylı tercih.",
     similar:
       "dHash benzerlik grupları. Birebir mükerrer değildir; otomatik silme yok.",
+    versions:
+      "Aynı isim ailesi + boyut/hash yakınlığı. Aday gruplar; silme / birleştirme yok.",
     plan: "Hedef yolları önizleyin, onaylayın, dry-run çalıştırın. Gerçek yazma kapalı.",
     recycle:
       "Uygulama geri dönüşümü. Geri alma sandbox’ta; kalıcı silme yok. Dry-run varsayılan.",
+    history:
+      "Tarama, plan, kopya ve recycle olayları (SQLite). Salt okunur günlük.",
   };
 
   const driveRole = (id: string): DriveRole => {
@@ -432,6 +444,26 @@ export function App() {
     );
   };
 
+  const refreshHistory = async () => {
+    if (!window.diskYonetimi) return;
+    setHistory(await window.diskYonetimi.listHistory({ limit: 80 }));
+  };
+
+  const runVersions = async () => {
+    if (!window.diskYonetimi) return;
+    setBusy(true);
+    try {
+      const families = await window.diskYonetimi.analyzeVersions();
+      setVersions(families);
+      setTab("versions");
+      setPlanMsg(`Sürüm adayları: ${families.length} aile (silmesiz).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="app">
       <header className="top">
@@ -580,6 +612,21 @@ export function App() {
             </button>
             <button type="button" className="btn ghost" onClick={runClassify} disabled={busy || !hasApi}>
               Sınıflandır
+            </button>
+            <button type="button" className="btn ghost" onClick={runVersions} disabled={busy || !hasApi}>
+              Sürüm adayları
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                refreshHistory()
+                  .then(() => setTab("history"))
+                  .catch((e) => setError(String(e)));
+              }}
+              disabled={!hasApi}
+            >
+              Geçmiş
             </button>
           </div>
         </section>
@@ -789,6 +836,77 @@ export function App() {
               )}
             </article>
           )}
+        </section>
+      )}
+
+      {tab === "versions" && (
+        <section className="panel" aria-label="Sürüm aileleri">
+          <div className="actions row">
+            <button type="button" className="btn" onClick={runVersions} disabled={busy || !hasApi}>
+              Analiz et
+            </button>
+            <span className="pill">Silme yok · yalnız aday gruplar</span>
+          </div>
+          {versions.length === 0 && (
+            <p className="empty">
+              Sürüm ailesi yok. Önce fixture tarayın, sonra analiz edin.
+            </p>
+          )}
+          {versions.map((fam) => (
+            <article key={fam.id} className="drive">
+              <div className="drive-head">
+                <h2>{fam.groupKey}</h2>
+                <span className="muted">{fam.members.length} dosya</span>
+              </div>
+              <p className="meta-line">{fam.reason}</p>
+              <ul className="members">
+                {fam.members.map((m) => (
+                  <li key={m.fileId}>
+                    <span>
+                      <strong>{m.name}</strong>
+                      <em>
+                        {formatBytes(m.sizeBytes)}
+                        {m.hash ? ` · ${m.hash.slice(0, 12)}…` : ""}
+                      </em>
+                      <em>{m.fullPath}</em>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {tab === "history" && (
+        <section className="panel" aria-label="İşlem geçmişi">
+          <div className="actions row">
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => refreshHistory().catch((e) => setError(String(e)))}
+            >
+              Yenile
+            </button>
+            <span className="pill">SQLite · salt okunur günlük</span>
+          </div>
+          {history.length === 0 && (
+            <p className="empty">
+              Kayıt yok. Tarama / plan / recycle sonrası burada görünür.
+            </p>
+          )}
+          {history.map((ev) => (
+            <article key={ev.id} className="drive">
+              <div className="drive-head">
+                <h2>{ev.eventType}</h2>
+                <span className="muted">{ev.createdAt}</span>
+              </div>
+              {ev.planId && <p className="meta-line">plan: {ev.planId}</p>}
+              {ev.detail && (
+                <p className="path">{JSON.stringify(ev.detail)}</p>
+              )}
+            </article>
+          ))}
         </section>
       )}
 

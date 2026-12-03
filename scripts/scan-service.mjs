@@ -86,20 +86,41 @@ async function handle(msg) {
         onProgress: (progress) => send({ type: "progress", progress }),
       });
       send({ type: "started", sessionId: activeSession.sessionId, rootPath });
+      core.recordHistoryEvent(database, {
+        eventType: "scan_started",
+        detail: { sessionId: activeSession.sessionId, rootPath },
+      });
       try {
         const result = await activeSession.run();
+        const duplicateCount = result.duplicateGroups.length;
+        const reclaimableBytes = result.duplicateGroups.reduce(
+          (s, g) => s + g.reclaimableBytes,
+          0,
+        );
+        core.recordHistoryEvent(database, {
+          eventType: "scan_done",
+          detail: {
+            sessionId: result.sessionId,
+            filesSeen: result.progress.filesSeen,
+            duplicateCount,
+            reclaimableBytes,
+          },
+        });
         send({
           type: "done",
           sessionId: result.sessionId,
           driveId: result.driveId,
           progress: result.progress,
-          duplicateCount: result.duplicateGroups.length,
-          reclaimableBytes: result.duplicateGroups.reduce(
-            (s, g) => s + g.reclaimableBytes,
-            0,
-          ),
+          duplicateCount,
+          reclaimableBytes,
         });
       } catch (err) {
+        core.recordHistoryEvent(database, {
+          eventType: "scan_error",
+          detail: {
+            message: err instanceof Error ? err.message : String(err),
+          },
+        });
         send({
           type: "error",
           message: err instanceof Error ? err.message : String(err),
@@ -168,6 +189,11 @@ async function handle(msg) {
         dryRun: msg.dryRun !== false,
         defaultAction: msg.defaultAction || "copy",
       });
+      core.recordHistoryEvent(database, {
+        eventType: "plan_created",
+        planId: plan.id,
+        detail: { itemCount: plan.itemCount, targetRoot: plan.targetRoot },
+      });
       send({ type: "plan", plan });
       break;
     }
@@ -218,6 +244,14 @@ async function handle(msg) {
         msg.planId,
         settings,
       );
+      core.recordHistoryEvent(database, {
+        eventType: wantReal && !result.dryRun ? "plan_real_copy" : "plan_dry_run",
+        planId: msg.planId,
+        detail: {
+          dryRun: result.dryRun,
+          resultCount: result.results.length,
+        },
+      });
       send({
         type: "plan_executed",
         dryRun: result.dryRun,
@@ -264,6 +298,10 @@ async function handle(msg) {
         recordPreview: true,
         projectRoot: rootDir,
       });
+      core.recordHistoryEvent(database, {
+        eventType: "recycle_preview",
+        detail: { sourcePath, recyclePath: out.item.recyclePath },
+      });
       send({ type: "recycle_preview", ...out });
       break;
     }
@@ -288,6 +326,14 @@ async function handle(msg) {
         projectRoot: rootDir,
         confirmPhrase: wantReal ? msg.confirmPhrase : undefined,
       });
+      core.recordHistoryEvent(database, {
+        eventType: wantReal && !out.dryRun ? "recycle_moved" : "recycle_dry_run",
+        detail: {
+          sourcePath,
+          recyclePath: out.item.recyclePath,
+          dryRun: out.dryRun,
+        },
+      });
       send({ type: "recycle_moved", ...out, realMove: wantReal && !out.dryRun });
       break;
     }
@@ -308,12 +354,44 @@ async function handle(msg) {
           confirmPhrase: wantReal ? msg.confirmPhrase : undefined,
         },
       );
+      core.recordHistoryEvent(database, {
+        eventType:
+          wantReal && out.ok ? "recycle_restored" : "recycle_restore_dry_run",
+        itemId: msg.itemId,
+        detail: { ok: out.ok, message: out.message },
+      });
       send({
         type: "recycle_restored",
         ...out,
         dryRun: !wantReal,
         realRestore: wantReal && out.ok,
       });
+      break;
+    }
+    case "history:list": {
+      const database = ensureDb(msg.dbPath);
+      const events = core.listHistoryEvents(database, {
+        limit: msg.limit ?? 100,
+      });
+      send({ type: "history", events });
+      break;
+    }
+    case "versions:analyze": {
+      const database = ensureDb(msg.dbPath);
+      const families = core.analyzeVersionFamilies(database, {
+        sizeRatio: msg.sizeRatio,
+        hashPrefixLen: msg.hashPrefixLen,
+      });
+      core.recordHistoryEvent(database, {
+        eventType: "versions_analyzed",
+        detail: { familyCount: families.length },
+      });
+      send({ type: "versions", families });
+      break;
+    }
+    case "versions:list": {
+      const database = ensureDb(msg.dbPath);
+      send({ type: "versions", families: core.listVersionFamilies(database) });
       break;
     }
     case "disk-link:evaluate": {
