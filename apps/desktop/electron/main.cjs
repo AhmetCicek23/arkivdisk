@@ -1,29 +1,25 @@
 const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const fs = require("node:fs");
+const { ScanBridge } = require("./scan-bridge.cjs");
 
 /** @type {import('electron').BrowserWindow | null} */
 let mainWindow = null;
+const bridge = new ScanBridge();
 
-async function loadCore() {
-  // Workspace paketi ESM; dinamik import.
-  const coreEntry = path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "packages",
-    "core",
-    "dist",
-    "index.js",
-  );
-  return import(pathToFileURL(coreEntry).href);
+const projectRoot = path.join(__dirname, "..", "..", "..");
+const testdataPath = path.join(projectRoot, "testdata");
+const dataDir = path.join(projectRoot, ".data");
+const dbPath = path.join(dataDir, "disk-yonetimi.db");
+
+function ensureDataDir() {
+  fs.mkdirSync(dataDir, { recursive: true });
 }
 
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
-    height: 840,
+    height: 860,
     minWidth: 960,
     minHeight: 640,
     title: "Disk Yönetimi",
@@ -44,10 +40,26 @@ function createWindow() {
   }
 }
 
+function forwardToRenderer(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
 function registerIpc() {
+  bridge.onEvent((event) => {
+    if (event.type === "progress") {
+      forwardToRenderer("scan:progress", event.progress);
+    } else if (event.type === "stderr") {
+      forwardToRenderer("scan:log", event.message);
+    }
+  });
+
   ipcMain.handle("app:getMeta", async () => ({
     name: "Disk Yönetimi",
     version: app.getVersion(),
+    testdataPath,
+    dbPath,
     safeDefaults: {
       dryRun: true,
       safeMode: true,
@@ -56,17 +68,75 @@ function registerIpc() {
   }));
 
   ipcMain.handle("drives:list", async () => {
-    const core = await loadCore();
-    return core.listDrives();
+    const event = await bridge.request("drives", {}, "drives", 60000);
+    return event.drives;
   });
 
   ipcMain.handle("settings:defaults", async () => {
-    const core = await loadCore();
-    return core.DEFAULT_SETTINGS;
+    const event = await bridge.request("settings", {}, "settings", 15000);
+    return event.settings;
+  });
+
+  ipcMain.handle("scan:start", async (_evt, options = {}) => {
+    ensureDataDir();
+    const rootPath = options.rootPath || testdataPath;
+    await bridge.send("start", {
+      rootPath,
+      dbPath,
+      label: options.label || "testdata",
+      computeHash: true,
+    });
+
+    return await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        off();
+        reject(new Error("Tarama zaman aşımı."));
+      }, 10 * 60 * 1000);
+
+      const off = bridge.onEvent((event) => {
+        if (event.type === "error") {
+          clearTimeout(timeout);
+          off();
+          reject(new Error(event.message || "Tarama hatası"));
+        }
+        if (event.type === "done") {
+          clearTimeout(timeout);
+          off();
+          resolve(event);
+        }
+      });
+    });
+  });
+
+  ipcMain.handle("scan:pause", async () => {
+    await bridge.send("pause");
+    return { ok: true };
+  });
+
+  ipcMain.handle("scan:resume", async () => {
+    await bridge.send("resume");
+    return { ok: true };
+  });
+
+  ipcMain.handle("scan:cancel", async () => {
+    await bridge.send("cancel");
+    return { ok: true };
+  });
+
+  ipcMain.handle("duplicates:list", async () => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "duplicates",
+      { dbPath },
+      "duplicates",
+      30000,
+    );
+    return event.groups;
   });
 }
 
 app.whenReady().then(() => {
+  ensureDataDir();
   registerIpc();
   createWindow();
   app.on("activate", () => {
@@ -75,5 +145,6 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  bridge.send("quit").catch(() => {});
   if (process.platform !== "darwin") app.quit();
 });

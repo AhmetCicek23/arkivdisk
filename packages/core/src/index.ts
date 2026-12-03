@@ -4,6 +4,7 @@ export * from "./hash.js";
 export * from "./duplicates.js";
 export * from "./drives.js";
 export * from "./scan.js";
+export * from "./scan-session.js";
 export * from "./transfer.js";
 export * from "./version-detect.js";
 export * from "./db/schema.js";
