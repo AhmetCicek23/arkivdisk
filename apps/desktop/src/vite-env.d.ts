@@ -13,6 +13,23 @@ interface DriveInfo {
   volumeSerial: string;
 }
 
+type DriveRole = "none" | "source" | "target";
+
+interface DiskLinkStateView {
+  status:
+    | "ok"
+    | "source_missing"
+    | "target_missing"
+    | "paused_safe"
+    | "awaiting_reconnect";
+  missing: Array<{ id: string; rootPath: string; letter?: string }>;
+  presentSourceIds: string[];
+  presentTargetId: string | null;
+  canResume: boolean;
+  message: string;
+  uiHint: string;
+}
+
 interface ScanProgressView {
   sessionId: string;
   status: string;
@@ -145,6 +162,21 @@ interface DiskYonetimiApi {
     message: string;
     item: RecycleItemView;
   }>;
+  restoreRecycle: (
+    itemId: string,
+    options?: { forceRealWrite?: boolean; confirmPhrase?: string },
+  ) => Promise<{
+    ok: boolean;
+    message: string;
+    dryRun?: boolean;
+    realRestore?: boolean;
+  }>;
+  evaluateDiskLink: (payload: {
+    sources: Array<{ id: string; rootPath: string; letter?: string }>;
+    target: { id: string; rootPath: string; letter?: string } | null;
+    presentDrives: Array<{ id: string; rootPath: string; letter?: string }>;
+    wasPausedForDisconnect?: boolean;
+  }) => Promise<DiskLinkStateView>;
   onScanProgress: (handler: (progress: ScanProgressView) => void) => () => void;
 }
 

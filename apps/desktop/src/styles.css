@@ -219,6 +219,36 @@ h1 {
   align-items: center;
 }
 
+.actions.row.tight {
+  margin-top: 12px;
+}
+
+.btn.ghost.active-role {
+  border-color: rgba(0, 113, 227, 0.45);
+  color: var(--accent);
+  background: rgba(0, 113, 227, 0.08);
+}
+
+.drive.role-source {
+  border-color: rgba(0, 113, 227, 0.28);
+}
+
+.drive.role-target {
+  border-color: rgba(36, 138, 61, 0.35);
+}
+
+.link-banner {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(178, 80, 0, 0.25);
+  background: rgba(178, 80, 0, 0.08);
+}
+
+.link-banner p {
+  margin: 0 0 8px;
+}
+
 .btn.ghost {
   background: rgba(255, 255, 255, 0.7);
   color: var(--ink);

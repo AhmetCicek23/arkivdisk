@@ -57,6 +57,10 @@ export function App() {
     }>
   >([]);
   const [busy, setBusy] = useState(false);
+  const [sourceIds, setSourceIds] = useState<string[]>([]);
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const [linkState, setLinkState] = useState<DiskLinkStateView | null>(null);
+  const [pausedForDisconnect, setPausedForDisconnect] = useState(false);
   const hasApi = typeof window !== "undefined" && !!window.diskYonetimi;
 
   const titles: Record<Tab, string> = {
@@ -70,7 +74,7 @@ export function App() {
 
   const ledes: Record<Tab, string> = {
     dashboard:
-      "Bağlı diskler (salt okunur). Silme ve format kapalı; dry-run varsayılan.",
+      "Salt okunur disk listesi. Kaynak/hedef işaretleme yerel seçimdir — gerçek disk yazma yok.",
     scan: "Yalnızca testdata taranır. Pause / cancel / resume desteklenir.",
     duplicates:
       "Korunacak kopyayı seçin. Silme yok; yalnızca onaylı tercih.",
@@ -78,7 +82,32 @@ export function App() {
       "dHash benzerlik grupları. Birebir mükerrer değildir; otomatik silme yok.",
     plan: "Hedef yolları önizleyin, onaylayın, dry-run çalıştırın. Gerçek yazma kapalı.",
     recycle:
-      "Uygulama içi geri dönüşüm iskeleti (Windows Geri Dönüşüm Kutusu değil). Dry-run.",
+      "Uygulama geri dönüşümü. Geri alma sandbox’ta; kalıcı silme yok. Dry-run varsayılan.",
+  };
+
+  const driveRole = (id: string): DriveRole => {
+    if (targetId === id) return "target";
+    if (sourceIds.includes(id)) return "source";
+    return "none";
+  };
+
+  const toggleSource = (id: string) => {
+    setTargetId((t) => (t === id ? null : t));
+    setSourceIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const setAsTarget = (id: string) => {
+    setSourceIds((prev) => prev.filter((x) => x !== id));
+    setTargetId((t) => (t === id ? null : id));
+  };
+
+  const clearRoles = () => {
+    setSourceIds([]);
+    setTargetId(null);
+    setPausedForDisconnect(false);
+    setLinkState(null);
   };
 
   const refreshDrives = () => {
@@ -125,6 +154,71 @@ export function App() {
     if (!window.diskYonetimi) return;
     return window.diskYonetimi.onScanProgress((p) => setProgress(p));
   }, []);
+
+  useEffect(() => {
+    if (!window.diskYonetimi) return;
+    if (sourceIds.length === 0 && !targetId) {
+      setLinkState(null);
+      return;
+    }
+    let cancelled = false;
+    const known = new Map<string, DriveInfo>();
+    for (const d of drives) known.set(d.id, d);
+
+    const tick = async () => {
+      try {
+        const list = await window.diskYonetimi!.listDrives();
+        if (cancelled) return;
+        for (const d of list) known.set(d.id, d);
+        setDrives(list);
+        const sourceRefs = sourceIds.map((id) => {
+          const d = known.get(id);
+          return {
+            id,
+            rootPath: d?.rootPath || id,
+            letter: d?.letter,
+          };
+        });
+        const targetRef = targetId
+          ? {
+              id: targetId,
+              rootPath: known.get(targetId)?.rootPath || targetId,
+              letter: known.get(targetId)?.letter,
+            }
+          : null;
+        const state = await window.diskYonetimi!.evaluateDiskLink({
+          sources: sourceRefs,
+          target: targetRef,
+          presentDrives: list.map((d) => ({
+            id: d.id,
+            rootPath: d.rootPath,
+            letter: d.letter,
+          })),
+          wasPausedForDisconnect: pausedForDisconnect,
+        });
+        if (cancelled) return;
+        setLinkState(state);
+        if (
+          (state.status === "source_missing" ||
+            state.status === "target_missing") &&
+          !pausedForDisconnect
+        ) {
+          setPausedForDisconnect(true);
+          if (scanning) await window.diskYonetimi!.pauseScan();
+        }
+      } catch {
+        /* iskelet — sessiz */
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // drives bilerek bağımlılık değil — known Map ile tamamlanır
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceIds, targetId, pausedForDisconnect, scanning]);
 
   const runScan = async () => {
     if (!window.diskYonetimi) return;
@@ -298,6 +392,46 @@ export function App() {
     }
   };
 
+  const restoreItem = async (itemId: string, real: boolean) => {
+    if (!window.diskYonetimi) return;
+    if (real) {
+      const ok = window.confirm(
+        "Sandbox geri yükleme: recycle → orijinal yol (kopya). Kalıcı silme yok. Devam?",
+      );
+      if (!ok) return;
+    }
+    setBusy(true);
+    try {
+      const out = await window.diskYonetimi.restoreRecycle(
+        itemId,
+        real
+          ? { forceRealWrite: true, confirmPhrase: "GERCEK_KOPYA_ONAY" }
+          : {},
+      );
+      setPlanMsg(out.message);
+      await refreshRecycle();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const acknowledgeReconnect = () => {
+    setPausedForDisconnect(false);
+    setLinkState((s) =>
+      s
+        ? {
+            ...s,
+            status: "ok",
+            canResume: false,
+            message: "Bağlantı onaylandı.",
+            uiHint: "Bağlantı sağlıklı.",
+          }
+        : s,
+    );
+  };
+
   return (
     <div className="app">
       <header className="top">
@@ -338,13 +472,42 @@ export function App() {
         <span className={`pill ${hasApi ? "ok" : "warn"}`}>
           {hasApi ? "Electron bağlı" : "API yok"}
         </span>
+        {sourceIds.length > 0 && (
+          <span className="pill">{sourceIds.length} kaynak seçili</span>
+        )}
+        {targetId && <span className="pill">1 hedef seçili</span>}
+        {linkState && linkState.status !== "ok" && (
+          <span
+            className={`pill ${linkState.status === "awaiting_reconnect" ? "ok" : "warn"}`}
+          >
+            Bağlantı: {linkState.status}
+          </span>
+        )}
       </section>
+
+      {linkState && linkState.status !== "ok" && (
+        <aside className="link-banner" role="status">
+          <p>
+            <strong>{linkState.message}</strong>
+          </p>
+          <p className="meta-line">{linkState.uiHint}</p>
+          {linkState.canResume && (
+            <button type="button" className="btn ghost" onClick={acknowledgeReconnect}>
+              Bağlantıyı onayla / devam hazır
+            </button>
+          )}
+        </aside>
+      )}
 
       {error && <p className="error">{error}</p>}
       {planMsg && tab !== "plan" && <p className="ok-msg">{planMsg}</p>}
 
       {tab === "dashboard" && (
         <section className="drives" aria-label="Bağlı diskler">
+          <p className="meta-line">
+            Kaynak/hedef işaretleme yalnızca seçim durumudur. Bu ekrandan gerçek
+            diske yazılmaz / formatlanmaz.
+          </p>
           {drives.length === 0 && !error && (
             <p className="empty">Henüz disk listesi yok.</p>
           )}
@@ -353,8 +516,13 @@ export function App() {
               drive.totalBytes > 0
                 ? Math.round((drive.usedBytes / drive.totalBytes) * 100)
                 : 0;
+            const role = driveRole(drive.id);
             return (
-              <article key={drive.id} className="drive">
+              <article
+                key={drive.id}
+                className={`drive role-${role}`}
+                data-role={role}
+              >
                 <div className="drive-head">
                   <h2>
                     {drive.letter}: {drive.label || "Adsız birim"}
@@ -362,6 +530,12 @@ export function App() {
                   <span className="muted">
                     {drive.fileSystem || "?"} ·{" "}
                     {drive.isRemovable ? "Taşınabilir" : "Yerel"}
+                    {role !== "none" && (
+                      <>
+                        {" "}
+                        · <strong>{role === "source" ? "Kaynak" : "Hedef"}</strong>
+                      </>
+                    )}
                   </span>
                 </div>
                 <div className="bar" aria-hidden>
@@ -372,10 +546,29 @@ export function App() {
                   {formatBytes(drive.totalBytes)} · Boş{" "}
                   {formatBytes(drive.freeBytes)} · %{pct}
                 </p>
+                <div className="actions row tight">
+                  <button
+                    type="button"
+                    className={`btn ghost ${role === "source" ? "active-role" : ""}`}
+                    onClick={() => toggleSource(drive.id)}
+                  >
+                    {role === "source" ? "Kaynak ✓" : "Kaynak yap"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ghost ${role === "target" ? "active-role" : ""}`}
+                    onClick={() => setAsTarget(drive.id)}
+                  >
+                    {role === "target" ? "Hedef ✓" : "Hedef yap"}
+                  </button>
+                </div>
               </article>
             );
           })}
           <div className="actions row">
+            <button type="button" className="btn ghost" onClick={clearRoles}>
+              Seçimleri temizle
+            </button>
             <button type="button" className="btn" onClick={runScan} disabled={scanning || !hasApi}>
               Fixture tara
             </button>
@@ -384,6 +577,9 @@ export function App() {
             </button>
             <button type="button" className="btn ghost" onClick={buildPlan} disabled={busy || !hasApi}>
               Plan oluştur
+            </button>
+            <button type="button" className="btn ghost" onClick={runClassify} disabled={busy || !hasApi}>
+              Sınıflandır
             </button>
           </div>
         </section>
@@ -626,8 +822,26 @@ export function App() {
               <p className="path">{item.originalPath}</p>
               <p className="path">→ {item.recyclePath}</p>
               <p className="meta-line">
-                Dosya taşınmadı (dry-run). Kalıcı silme yok.
+                Kalıcı silme yok. Geri yükleme sandbox yollarında kopya bırakır.
               </p>
+              <div className="actions row tight">
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={busy}
+                  onClick={() => restoreItem(item.id, false)}
+                >
+                  Geri al (dry-run)
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={busy}
+                  onClick={() => restoreItem(item.id, true)}
+                >
+                  Onaylı sandbox geri al
+                </button>
+              </div>
             </article>
           ))}
         </section>

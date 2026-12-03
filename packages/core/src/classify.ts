@@ -2,6 +2,10 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { photoCategoryFolder, readPhotoExif } from "./exif.js";
 import { isVideoPath, readVideoMeta } from "./video-meta.js";
+import {
+  isDocumentPath,
+  readDocumentMeta,
+} from "./document-meta.js";
 
 export type MediaKind =
   | "photo"
@@ -162,9 +166,33 @@ export async function classifyFile(filePath: string): Promise<ClassificationResu
         kind = "photo";
         categoryFolder = "Fotograflar";
       }
-      if (sniff.format === "pdf") {
-        kind = "document";
-        categoryFolder = "Belgeler";
+      if (sniff.format === "pdf" || sniff.format === "zip-container") {
+        const dmeta = await readDocumentMeta(filePath);
+        if (dmeta.format === "pdf" || sniff.format === "pdf") {
+          kind = "document";
+          categoryFolder = "Belgeler";
+          realFormat = dmeta.format || "pdf";
+          metadata.docTitle = dmeta.titleHint;
+          metadata.docPages = dmeta.pageOrPartHint;
+          metadata.docHints = dmeta.contentHints.join("|") || null;
+          notes.push(...dmeta.notes);
+          for (const h of dmeta.contentHints) notes.push(h);
+          if (dmeta.titleHint || dmeta.pageOrPartHint != null) confidence = "high";
+        } else if (dmeta.format === "docx" || dmeta.format === "odt") {
+          kind = "document";
+          categoryFolder = "Belgeler";
+          realFormat = dmeta.format;
+          metadata.docHints = dmeta.contentHints.join("|") || null;
+          notes.push(...dmeta.notes);
+          confidence = "high";
+        } else if (byExt?.kind === "document") {
+          kind = "document";
+          categoryFolder = "Belgeler";
+          notes.push(...dmeta.notes);
+        } else if (byExt?.kind === "archive" || sniff.format === "zip-container") {
+          kind = byExt?.kind ?? "archive";
+          categoryFolder = byExt?.folder ?? "Arsivler";
+        }
       }
       if (sniff.format === "mp4-family" || sniff.format === "avi") {
         kind = "video";
@@ -186,6 +214,19 @@ export async function classifyFile(filePath: string): Promise<ClassificationResu
       metadata.videoBrand = vmeta.brand;
       metadata.durationSeconds = vmeta.durationSeconds;
       notes.push(...vmeta.notes);
+    } else if (isDocumentPath(filePath) || byExt?.kind === "document") {
+      kind = "document";
+      categoryFolder = "Belgeler";
+      const dmeta = await readDocumentMeta(filePath);
+      realFormat = dmeta.format || realFormat;
+      metadata.docTitle = dmeta.titleHint;
+      metadata.docPages = dmeta.pageOrPartHint;
+      metadata.docHints = dmeta.contentHints.join("|") || null;
+      notes.push(...dmeta.notes);
+      for (const h of dmeta.contentHints) notes.push(h);
+      if (dmeta.format === "doc" || dmeta.format === "docx" || dmeta.format === "pdf") {
+        confidence = "high";
+      }
     } else {
       notes.push("İçerik imzası tanınmadı; uzantıya güveniliyor.");
     }

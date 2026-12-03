@@ -12,6 +12,8 @@ export * from "./image-decode.js";
 export * from "./similarity.js";
 export * from "./operation-plan.js";
 export * from "./recycle.js";
+export * from "./document-meta.js";
+export * from "./disk-link.js";
 export * from "./safe-paths.js";
 export * from "./classify.js";
 export * from "./exif.js";

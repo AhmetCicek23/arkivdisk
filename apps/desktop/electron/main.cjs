@@ -255,6 +255,37 @@ function registerIpc() {
     );
     return event;
   });
+
+  ipcMain.handle("recycle:restore", async (_evt, itemId, options = {}) => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "recycle:restore",
+      {
+        dbPath,
+        itemId,
+        forceRealWrite: !!options.forceRealWrite,
+        confirmPhrase: options.confirmPhrase || "",
+      },
+      "recycle_restored",
+      60000,
+    );
+    return event;
+  });
+
+  ipcMain.handle("diskLink:evaluate", async (_evt, payload = {}) => {
+    const event = await bridge.request(
+      "disk-link:evaluate",
+      {
+        sources: payload.sources || [],
+        target: payload.target || null,
+        presentDrives: payload.presentDrives || [],
+        wasPausedForDisconnect: !!payload.wasPausedForDisconnect,
+      },
+      "disk_link",
+      15000,
+    );
+    return event.state;
+  });
 }
 
 app.whenReady().then(() => {

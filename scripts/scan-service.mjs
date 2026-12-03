@@ -291,6 +291,41 @@ async function handle(msg) {
       send({ type: "recycle_moved", ...out, realMove: wantReal && !out.dryRun });
       break;
     }
+    case "recycle:restore": {
+      const database = ensureDb(msg.dbPath);
+      const wantReal =
+        msg.forceRealWrite === true &&
+        msg.confirmPhrase === core.RECYCLE_MOVE_CONFIRM_PHRASE;
+      const out = await core.restoreFromRecycle(
+        database,
+        msg.itemId,
+        {
+          ...core.DEFAULT_SETTINGS,
+          dryRun: !wantReal,
+        },
+        {
+          projectRoot: rootDir,
+          confirmPhrase: wantReal ? msg.confirmPhrase : undefined,
+        },
+      );
+      send({
+        type: "recycle_restored",
+        ...out,
+        dryRun: !wantReal,
+        realRestore: wantReal && out.ok,
+      });
+      break;
+    }
+    case "disk-link:evaluate": {
+      const state = core.evaluateDiskLinks({
+        sources: msg.sources || [],
+        target: msg.target || null,
+        presentDrives: msg.presentDrives || [],
+        wasPausedForDisconnect: !!msg.wasPausedForDisconnect,
+      });
+      send({ type: "disk_link", state });
+      break;
+    }
     case "settings":
       send({ type: "settings", settings: core.DEFAULT_SETTINGS });
       break;

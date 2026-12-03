@@ -30,12 +30,12 @@ Installer / portable / zip: `apps\desktop\release\` (`DiskYonetimi-0.1.0-x64.exe
 
 ## Demo akışı (2–3 dk)
 
-1. **Diskler** — salt okunur liste
-2. **Tarama** — kaynak olarak `testdata` (veya boş fixture); pause/cancel dene
-3. **Mükerrer / benzer** — SHA-256 + JPEG/PNG dHash sonuçları
-4. **Plan** — dry-run kopya/taşıma önizleme; onaylı gerçek kopya yalnız sandbox
-5. **Geri dönüşüm** — dry-run varsayılan; onaylı gerçek taşıma → uygulama `.data/recycle` (kalıcı silme yok)
-6. Video dosyalarında sınıflandırma hafif **ftyp/mvhd** metadata kullanır (ffmpeg yok)
+1. **Diskler** — salt okunur liste; isteğe bağlı **Kaynak / Hedef** işaretle (yalnız seçim; diske yazılmaz)
+2. **Tarama** — kaynak olarak `testdata`; pause/cancel; bağlantı kesilirse güvenli durdurma banner’ı (iskelet)
+3. **Mükerrer / benzer** — SHA-256 + JPEG/PNG dHash
+4. **Plan / sınıflandır** — dry-run; PDF/Word hafif ipuçları (OCR yok); video ftyp/mvhd
+5. **Geri dönüşüm** — taşıma + **geri al** (dry-run veya onaylı sandbox); kalıcı silme yok
+
 
 ## İkon / imza
 
