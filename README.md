@@ -17,10 +17,10 @@ cd C:\dosyaduzenleme
 npm install
 npm run build:core
 npm test
-npm run dev -w @disk-yonetimi/desktop
-# ayrı terminal:
-npm run start:electron -w @disk-yonetimi/desktop
+npm run dev:app -w @disk-yonetimi/desktop
 ```
+
+Sabah demosu / unpacked exe: [docs/KULLANIM.md](docs/KULLANIM.md) · paket: [docs/PAKETLEME.md](docs/PAKETLEME.md)
 
 Disk listesi (CLI, salt okunur):
 

@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { mkdir, rename, copyFile } from "node:fs/promises";
+import { mkdir, rename, copyFile, unlink, stat } from "node:fs/promises";
 import type { AppDatabase } from "./db/database.js";
 import type { AppSettings } from "./settings.js";
-import { assertDestructiveAllowed } from "./settings.js";
+import {
+  REAL_WRITE_CONFIRM_PHRASE,
+  assertAllowedWriteTarget,
+} from "./safe-paths.js";
 
 export interface RecycleItemView {
   id: string;
@@ -14,9 +17,12 @@ export interface RecycleItemView {
   restoredAt: string | null;
 }
 
+export const RECYCLE_MOVE_CONFIRM_PHRASE = REAL_WRITE_CONFIRM_PHRASE;
+
 /**
  * Uygulama içi geri dönüşüm — Windows Recycle Bin değildir.
- * Varsayılan dry-run: dosyayı taşımaz, yalnızca kaydı simüle eder / planlar.
+ * Varsayılan dry-run: dosyayı taşımaz.
+ * Gerçek taşıma: yalnız sandbox kökleri + açık onay; kalıcı silme YOK (recycle'da tutulur).
  */
 export async function moveToRecycle(
   db: AppDatabase,
@@ -27,6 +33,9 @@ export async function moveToRecycle(
     settings: AppSettings;
     /** true ise dry-run olsa bile DB'ye taslak kayıt yazar (önizleme). */
     recordPreview?: boolean;
+    projectRoot?: string;
+    /** Gerçek taşıma için GERCEK_KOPYA_ONAY */
+    confirmPhrase?: string;
   },
 ): Promise<{ item: RecycleItemView; dryRun: boolean; message: string }> {
   const id = randomUUID();
@@ -37,7 +46,11 @@ export async function moveToRecycle(
     path.basename(options.sourcePath),
   );
 
-  if (options.settings.dryRun) {
+  const wantReal =
+    !options.settings.dryRun &&
+    options.confirmPhrase === RECYCLE_MOVE_CONFIRM_PHRASE;
+
+  if (!wantReal) {
     if (options.recordPreview) {
       db.prepare(
         `INSERT INTO recycle_items (id, original_path, recycle_path, size_bytes, deleted_at, restored_at)
@@ -60,42 +73,51 @@ export async function moveToRecycle(
         restoredAt: null,
       },
       dryRun: true,
-      message: "Dry-run: geri dönüşüme taşıma simüle edildi; dosya yerinde kaldı.",
+      message:
+        "Dry-run: geri dönüşüme taşıma simüle edildi; dosya yerinde kaldı. Gerçek taşıma için onay cümlesi gerekir.",
     };
   }
 
-  assertDestructiveAllowed(options.settings, "geri-donusume-tasi");
+  const projectRoot = options.projectRoot || process.cwd();
+  assertAllowedWriteTarget(options.sourcePath, projectRoot);
+  assertAllowedWriteTarget(recyclePath, projectRoot);
+
+  let size = options.sizeBytes ?? null;
+  try {
+    size = (await stat(options.sourcePath)).size;
+  } catch {
+    /* ignore */
+  }
+
   await mkdir(path.dirname(recyclePath), { recursive: true });
+  let moved = false;
   try {
     await rename(options.sourcePath, recyclePath);
+    moved = true;
   } catch {
-    // çapraz birim: kopyala — kaynak silme ayrı onay ister; burada kopya + uyarı
     await copyFile(options.sourcePath, recyclePath);
+    await unlink(options.sourcePath);
+    moved = true;
   }
 
   db.prepare(
     `INSERT INTO recycle_items (id, original_path, recycle_path, size_bytes, deleted_at, restored_at)
      VALUES (?, ?, ?, ?, ?, NULL)`,
-  ).run(
-    id,
-    options.sourcePath,
-    recyclePath,
-    options.sizeBytes ?? null,
-    deletedAt,
-  );
+  ).run(id, options.sourcePath, recyclePath, size, deletedAt);
 
   return {
     item: {
       id,
       originalPath: options.sourcePath,
       recyclePath,
-      sizeBytes: options.sizeBytes ?? null,
+      sizeBytes: size,
       deletedAt,
       restoredAt: null,
     },
     dryRun: false,
-    message:
-      "Geri dönüşüm alanına alındı. Kalıcı silme ayrı onay gerektirir (henüz yok).",
+    message: moved
+      ? "Sandbox geri dönüşüm alanına taşındı. Kalıcı silme yok; geri yüklenebilir."
+      : "Taşındı.",
   };
 }
 
@@ -113,13 +135,17 @@ export function listRecycleItems(db: AppDatabase): RecycleItemView[] {
 }
 
 /**
- * Geri yükleme iskeleti — dry-run'da yalnızca mesaj.
- * Çakışma kontrolü notu ile.
+ * Geri yükleme — dry-run varsayılan.
+ * Gerçek geri yükleme: sandbox yolları + onay; öğe recycle'da kopya olarak kalabilir.
  */
 export async function restoreFromRecycle(
   db: AppDatabase,
   itemId: string,
   settings: AppSettings,
+  options?: {
+    projectRoot?: string;
+    confirmPhrase?: string;
+  },
 ): Promise<{ ok: boolean; message: string }> {
   const row = db
     .prepare(
@@ -131,19 +157,30 @@ export async function restoreFromRecycle(
     | undefined;
   if (!row) return { ok: false, message: "Öğe bulunamadı." };
 
-  if (settings.dryRun) {
+  const wantReal =
+    !settings.dryRun &&
+    options?.confirmPhrase === RECYCLE_MOVE_CONFIRM_PHRASE;
+
+  if (!wantReal) {
     return {
       ok: true,
       message: `Dry-run: ${row.recyclePath} → ${row.originalPath} geri yükleme simüle edildi.`,
     };
   }
 
-  assertDestructiveAllowed(settings, "geri-yukle");
+  const projectRoot = options?.projectRoot || process.cwd();
+  assertAllowedWriteTarget(row.originalPath, projectRoot);
+  assertAllowedWriteTarget(row.recyclePath, projectRoot);
+
   await mkdir(path.dirname(row.originalPath), { recursive: true });
   await copyFile(row.recyclePath, row.originalPath);
   db.prepare(`UPDATE recycle_items SET restored_at = ? WHERE id = ?`).run(
     new Date().toISOString(),
     itemId,
   );
-  return { ok: true, message: "Geri yüklendi (kopya). Kaynak geri dönüşüm öğesi duruyor." };
+  return {
+    ok: true,
+    message:
+      "Geri yüklendi (kopya). Recycle kopyası duruyor; kalıcı silme yok.",
+  };
 }

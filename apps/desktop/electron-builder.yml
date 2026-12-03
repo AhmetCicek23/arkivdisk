@@ -7,10 +7,13 @@ electronVersion: 35.7.5
 directories:
   output: release
   buildResources: build
+# build/icon.ico — kod imzası yok (sertifika yok); signExecutable false (ikon/metadata yine uygulanır)
 files:
   - dist/**
   - electron/**
   - package.json
+  - build/icon.ico
+  - build/icon.png
 extraResources:
   - from: ../../packages/core/dist
     to: core-dist
@@ -31,7 +34,8 @@ win:
       arch:
         - x64
   artifactName: DiskYonetimi-${version}-${arch}.${ext}
-  signAndEditExecutable: false
+  # İkon/versiyon kaynağı düzenlensin; Authenticode imza atlanır (sertifika yok)
+  signExecutable: false
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

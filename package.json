@@ -16,7 +16,9 @@
     "typecheck": "npm run typecheck -w @disk-yonetimi/core && npm run typecheck -w @disk-yonetimi/desktop",
     "pack:dir": "npm run build && npm run pack:dir -w @disk-yonetimi/desktop",
     "dist": "npm run build && npm run dist -w @disk-yonetimi/desktop",
-    "seed:images": "npm run build:core && node scripts/seed-image-fixtures.mjs"
+    "seed:images": "npm run build:core && node scripts/seed-image-fixtures.mjs",
+    "generate:icon": "node scripts/generate-icon.mjs",
+    "dev:app": "npm run build:core && npm run dev:app -w @disk-yonetimi/desktop"
   },
   "engines": {
     "node": ">=20"

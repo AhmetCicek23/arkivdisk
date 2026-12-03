@@ -269,6 +269,35 @@ export function App() {
     }
   };
 
+  const realRecycleFirstDup = async () => {
+    if (!window.diskYonetimi) return;
+    const victim = groups[0]?.members.find(
+      (m) => m.fileId !== keepMap[groups[0].id],
+    );
+    if (!victim) {
+      setError("Önce tarama + mükerrer grup ve korunacak seçimi gerekir.");
+      return;
+    }
+    const ok = window.confirm(
+      "Sandbox geri dönüşüme gerçek taşıma (.data/recycle). Kalıcı silme yok. Devam?",
+    );
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const out = await window.diskYonetimi.moveToRecycle!(victim.fullPath, {
+        forceRealWrite: true,
+        confirmPhrase: "GERCEK_KOPYA_ONAY",
+      });
+      setPlanMsg(out.message || "Recycle taşıma tamam.");
+      await refreshRecycle();
+      setTab("recycle");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="app">
       <header className="top">
@@ -578,9 +607,12 @@ export function App() {
               Yenile
             </button>
             <button type="button" className="btn ghost" onClick={previewRecycleFirstDup} disabled={busy}>
-              Dry-run önizleme ekle
+              Dry-run önizleme
             </button>
-            <span className="pill">Windows Geri Dönüşüm Kutusu değil</span>
+            <button type="button" className="btn ghost" onClick={realRecycleFirstDup} disabled={busy}>
+              Onaylı sandbox taşıma
+            </button>
+            <span className="pill">Windows Geri Dönüşüm Kutusu değil · kalıcı silme yok</span>
           </div>
           {recycle.length === 0 && (
             <p className="empty">Kayıt yok. Dry-run önizleme ile taslak oluşturulabilir.</p>

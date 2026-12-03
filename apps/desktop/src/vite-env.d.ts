@@ -136,6 +136,15 @@ interface DiskYonetimiApi {
     message: string;
     item: RecycleItemView;
   }>;
+  moveToRecycle?: (
+    sourcePath: string,
+    options?: { forceRealWrite?: boolean; confirmPhrase?: string },
+  ) => Promise<{
+    dryRun: boolean;
+    realMove?: boolean;
+    message: string;
+    item: RecycleItemView;
+  }>;
   onScanProgress: (handler: (progress: ScanProgressView) => void) => () => void;
 }
 

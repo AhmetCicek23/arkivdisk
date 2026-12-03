@@ -262,8 +262,33 @@ async function handle(msg) {
         recycleRoot,
         settings: core.DEFAULT_SETTINGS,
         recordPreview: true,
+        projectRoot: rootDir,
       });
       send({ type: "recycle_preview", ...out });
+      break;
+    }
+    case "recycle:move": {
+      const database = ensureDb(msg.dbPath);
+      const sourcePath = assertUnderAllowed(msg.sourcePath, "kaynak");
+      const recycleRoot = assertUnderAllowed(
+        msg.recycleRoot || path.join(DATA_DIR, "recycle"),
+        "geri dönüşüm",
+      );
+      const wantReal =
+        msg.forceRealWrite === true &&
+        msg.confirmPhrase === core.RECYCLE_MOVE_CONFIRM_PHRASE;
+      const out = await core.moveToRecycle(database, {
+        sourcePath,
+        recycleRoot,
+        settings: {
+          ...core.DEFAULT_SETTINGS,
+          dryRun: !wantReal,
+        },
+        recordPreview: !wantReal,
+        projectRoot: rootDir,
+        confirmPhrase: wantReal ? msg.confirmPhrase : undefined,
+      });
+      send({ type: "recycle_moved", ...out, realMove: wantReal && !out.dryRun });
       break;
     }
     case "settings":

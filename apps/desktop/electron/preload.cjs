@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("diskYonetimi", {
   listRecycle: () => ipcRenderer.invoke("recycle:list"),
   previewRecycle: (sourcePath) =>
     ipcRenderer.invoke("recycle:preview", sourcePath),
+  moveToRecycle: (sourcePath, options) =>
+    ipcRenderer.invoke("recycle:move", sourcePath, options || {}),
   onScanProgress: (handler) => {
     const listener = (_event, progress) => handler(progress);
     ipcRenderer.on("scan:progress", listener);

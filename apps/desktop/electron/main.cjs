@@ -17,6 +17,7 @@ function ensureDataDir() {
 }
 
 function createWindow() {
+  const iconPath = path.join(__dirname, "..", "build", "icon.ico");
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -24,6 +25,7 @@ function createWindow() {
     minHeight: 640,
     title: "Disk Yönetimi",
     backgroundColor: "#f5f5f7",
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -233,6 +235,23 @@ function registerIpc() {
       },
       "recycle_preview",
       30000,
+    );
+    return event;
+  });
+
+  ipcMain.handle("recycle:move", async (_evt, sourcePath, options = {}) => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "recycle:move",
+      {
+        dbPath,
+        sourcePath,
+        recycleRoot: path.join(dataDir, "recycle"),
+        forceRealWrite: !!options.forceRealWrite,
+        confirmPhrase: options.confirmPhrase || "",
+      },
+      "recycle_moved",
+      60000,
     );
     return event;
   });

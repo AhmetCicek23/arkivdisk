@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { photoCategoryFolder, readPhotoExif } from "./exif.js";
+import { isVideoPath, readVideoMeta } from "./video-meta.js";
 
 export type MediaKind =
   | "photo"
@@ -165,11 +166,26 @@ export async function classifyFile(filePath: string): Promise<ClassificationResu
         kind = "document";
         categoryFolder = "Belgeler";
       }
-      if (sniff.format === "mp4-family") {
+      if (sniff.format === "mp4-family" || sniff.format === "avi") {
         kind = "video";
         categoryFolder = "Videolar";
-        notes.push("Kapsayıcı ftyp görüldü; ayrıntılı video metadata sonraki katman.");
+        const vmeta = await readVideoMeta(filePath);
+        metadata.videoFormat = vmeta.format;
+        metadata.videoBrand = vmeta.brand;
+        metadata.durationSeconds = vmeta.durationSeconds;
+        metadata.videoWidth = vmeta.width;
+        metadata.videoHeight = vmeta.height;
+        notes.push(...vmeta.notes);
+        if (vmeta.durationSeconds != null) confidence = "high";
       }
+    } else if (isVideoPath(filePath)) {
+      kind = "video";
+      categoryFolder = "Videolar";
+      const vmeta = await readVideoMeta(filePath);
+      metadata.videoFormat = vmeta.format;
+      metadata.videoBrand = vmeta.brand;
+      metadata.durationSeconds = vmeta.durationSeconds;
+      notes.push(...vmeta.notes);
     } else {
       notes.push("İçerik imzası tanınmadı; uzantıya güveniliyor.");
     }

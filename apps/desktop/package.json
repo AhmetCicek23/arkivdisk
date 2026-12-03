@@ -27,6 +27,7 @@
     "concurrently": "^9.1.2",
     "electron": "35.7.5",
     "electron-builder": "^26.18.0",
+    "png-to-ico": "^3.0.2",
     "typescript": "^5.8.2",
     "vite": "^6.2.1",
     "wait-on": "^8.0.3"
