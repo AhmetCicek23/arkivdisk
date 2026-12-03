@@ -204,15 +204,26 @@ export function loadOperationPlan(
   };
 }
 
-export function approveOperationPlan(db: AppDatabase, planId: string): void {
-  db.prepare(
-    `UPDATE operation_plans SET status = 'approved', approved_at = ? WHERE id = ?`,
-  ).run(new Date().toISOString(), planId);
+export function approveOperationPlan(
+  db: AppDatabase,
+  planId: string,
+  options?: { allowRealWrite?: boolean },
+): void {
+  if (options?.allowRealWrite) {
+    db.prepare(
+      `UPDATE operation_plans SET status = 'approved', approved_at = ?, dry_run = 0 WHERE id = ?`,
+    ).run(new Date().toISOString(), planId);
+  } else {
+    db.prepare(
+      `UPDATE operation_plans SET status = 'approved', approved_at = ? WHERE id = ?`,
+    ).run(new Date().toISOString(), planId);
+  }
 }
 
 /**
  * Onaylı planı çalıştırır. dryRun=true iken gerçek yazma yok.
  * Silme asla bu fonksiyonda yapılmaz.
+ * Gerçek yazma: settings.dryRun=false VE plan.dry_run=0 VE (opsiyonel) hedef doğrulaması dışarıda.
  */
 export async function executeOperationPlan(
   db: AppDatabase,
@@ -227,9 +238,11 @@ export async function executeOperationPlan(
     throw new Error(`Plan durumu uygun değil: ${plan.status}`);
   }
 
+  // Plan dry_run=1 ise her zaman dry-run. Gerçek yazma yalnız plan dry_run=0 ve settings.dryRun=false.
+  const effectiveDryRun = settings.dryRun || !!plan.dryRun;
   const effectiveSettings: AppSettings = {
     ...settings,
-    dryRun: settings.dryRun || !!plan.dryRun,
+    dryRun: effectiveDryRun,
   };
 
   const items = db

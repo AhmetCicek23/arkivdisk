@@ -47,6 +47,15 @@ export function App() {
   const [plan, setPlan] = useState<OperationPlanView | null>(null);
   const [planMsg, setPlanMsg] = useState<string | null>(null);
   const [recycle, setRecycle] = useState<RecycleItemView[]>([]);
+  const [classifications, setClassifications] = useState<
+    Array<{
+      path: string;
+      kind: string;
+      categoryFolder: string;
+      realFormat: string | null;
+      confidence: string;
+    }>
+  >([]);
   const [busy, setBusy] = useState(false);
   const hasApi = typeof window !== "undefined" && !!window.diskYonetimi;
 
@@ -184,6 +193,48 @@ export function App() {
       setPlanMsg(
         `Dry-run tamam: ${executed.results.length} öğe. Gerçek yazma yok. (${executed.results.filter((r) => r.status === "dry_run").length} simülasyon)`,
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approveAndRealSandboxCopy = async () => {
+    if (!window.diskYonetimi || !plan) return;
+    const ok = window.confirm(
+      "Gerçek kopya yalnızca .data/testdata sandbox hedefine yazılır. Silme yok. Devam?",
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await window.diskYonetimi.approvePlan(plan.id);
+      const executed = await window.diskYonetimi.executePlan(plan.id, {
+        forceRealWrite: true,
+        confirmPhrase: "GERCEK_KOPYA_ONAY",
+      });
+      setPlan(executed.plan);
+      setPlanMsg(
+        executed.realWrite
+          ? `Gerçek sandbox kopya: ${executed.results.filter((r) => r.status === "copied").length} dosya. Kaynak silinmedi.`
+          : `Beklenmeyen dry-run sonucu (${executed.results.length} öğe).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runClassify = async () => {
+    if (!window.diskYonetimi) return;
+    setBusy(true);
+    try {
+      const results = await window.diskYonetimi.classifyIndexed();
+      setClassifications(results);
+      setTab("plan");
+      setPlanMsg(`Sınıflandırma: ${results.length} dosya (uzantı+imza+iskelet metadata).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -438,11 +489,47 @@ export function App() {
               onClick={approveAndDryRun}
               disabled={busy || !plan}
             >
-              Onayla + dry-run çalıştır
+              Onayla + dry-run
             </button>
-            <span className="pill ok">Gerçek yazma kapalı</span>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={approveAndRealSandboxCopy}
+              disabled={busy || !plan}
+            >
+              Onayla + gerçek sandbox kopya
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={runClassify}
+              disabled={busy || !hasApi}
+            >
+              Sınıflandır
+            </button>
+            <span className="pill ok">Varsayılan dry-run</span>
           </div>
           {planMsg && <p className="ok-msg">{planMsg}</p>}
+          {classifications.length > 0 && (
+            <article className="drive">
+              <div className="drive-head">
+                <h2>Sınıflandırma ({classifications.length})</h2>
+              </div>
+              <ul className="members">
+                {classifications.slice(0, 30).map((c) => (
+                  <li key={c.path}>
+                    <span>
+                      <strong>
+                        {c.kind} · {c.categoryFolder} · {c.confidence}
+                        {c.realFormat ? ` · ${c.realFormat}` : ""}
+                      </strong>
+                      <em>{c.path}</em>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          )}
           {!plan && <p className="empty">Önce tarama, sonra plan oluşturun.</p>}
           {plan && (
             <article className="drive">

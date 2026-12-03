@@ -13,7 +13,9 @@ contextBridge.exposeInMainWorld("diskYonetimi", {
   listSimilar: () => ipcRenderer.invoke("similar:list"),
   createPlan: (options) => ipcRenderer.invoke("plan:create", options),
   approvePlan: (planId) => ipcRenderer.invoke("plan:approve", planId),
-  executePlan: (planId) => ipcRenderer.invoke("plan:execute", planId),
+  executePlan: (planId, options) =>
+    ipcRenderer.invoke("plan:execute", planId, options || {}),
+  classifyIndexed: () => ipcRenderer.invoke("classify:indexed"),
   listRecycle: () => ipcRenderer.invoke("recycle:list"),
   previewRecycle: (sourcePath) =>
     ipcRenderer.invoke("recycle:preview", sourcePath),

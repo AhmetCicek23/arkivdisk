@@ -1,0 +1,29 @@
+appId: com.dosyaduzenleme.diskyonetimi
+productName: Disk Yönetimi
+copyright: Copyright © Dosya Düzenleme
+electronVersion: 35.7.5
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - electron/**
+  - package.json
+extraResources:
+  - from: ../../packages/core/dist
+    to: core-dist
+  - from: ../../scripts
+    to: scripts
+    filter:
+      - scan-service.mjs
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: DiskYonetimi-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Disk Yönetimi

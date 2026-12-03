@@ -112,11 +112,24 @@ interface DiskYonetimiApi {
     defaultAction?: string;
   }) => Promise<OperationPlanView>;
   approvePlan: (planId: string) => Promise<OperationPlanView>;
-  executePlan: (planId: string) => Promise<{
+  executePlan: (
+    planId: string,
+    options?: { forceRealWrite?: boolean; confirmPhrase?: string },
+  ) => Promise<{
     dryRun: boolean;
+    realWrite?: boolean;
     results: Array<{ status: string; message: string }>;
     plan: OperationPlanView;
   }>;
+  classifyIndexed: () => Promise<
+    Array<{
+      path: string;
+      kind: string;
+      categoryFolder: string;
+      realFormat: string | null;
+      confidence: string;
+    }>
+  >;
   listRecycle: () => Promise<RecycleItemView[]>;
   previewRecycle: (sourcePath: string) => Promise<{
     dryRun: boolean;

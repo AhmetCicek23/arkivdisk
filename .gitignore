@@ -15,6 +15,7 @@ Thumbs.db
 .env
 .env.local
 apps/desktop/dist-electron/
+apps/desktop/release/
 coverage/
 .turbo/
 *.tsbuildinfo

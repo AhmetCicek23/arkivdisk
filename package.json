@@ -13,7 +13,10 @@
     "test:core": "npm run test -w @disk-yonetimi/core",
     "dev": "npm run dev -w @disk-yonetimi/desktop",
     "build": "npm run build -w @disk-yonetimi/core && npm run build -w @disk-yonetimi/desktop",
-    "typecheck": "npm run typecheck -w @disk-yonetimi/core && npm run typecheck -w @disk-yonetimi/desktop"
+    "typecheck": "npm run typecheck -w @disk-yonetimi/core && npm run typecheck -w @disk-yonetimi/desktop",
+    "pack:dir": "npm run build && npm run pack:dir -w @disk-yonetimi/desktop",
+    "dist": "npm run build && npm run dist -w @disk-yonetimi/desktop",
+    "seed:images": "npm run build:core && node scripts/seed-image-fixtures.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -21,6 +24,7 @@
   "allowScripts": {
     "electron@35.7.5": true,
     "esbuild@0.28.2": true,
-    "esbuild@0.25.12": true
+    "esbuild@0.25.12": true,
+    "electron-winstaller@5.4.0": true
   }
 }

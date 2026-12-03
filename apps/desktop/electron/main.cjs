@@ -184,14 +184,31 @@ function registerIpc() {
     return event.plan;
   });
 
-  ipcMain.handle("plan:execute", async (_evt, planId) => {
+  ipcMain.handle("plan:execute", async (_evt, planId, options = {}) => {
     const event = await bridge.request(
       "plan:execute",
-      { dbPath, planId, dryRun: true },
+      {
+        dbPath,
+        planId,
+        dryRun: !options.forceRealWrite,
+        forceRealWrite: !!options.forceRealWrite,
+        confirmPhrase: options.confirmPhrase || "",
+      },
       "plan_executed",
       120000,
     );
     return event;
+  });
+
+  ipcMain.handle("classify:indexed", async () => {
+    ensureDataDir();
+    const event = await bridge.request(
+      "classify:indexed",
+      { dbPath },
+      "classified_batch",
+      120000,
+    );
+    return event.results;
   });
 
   ipcMain.handle("recycle:list", async () => {

@@ -184,17 +184,32 @@ async function handle(msg) {
     }
     case "plan:execute": {
       const database = ensureDb(msg.dbPath);
+      const wantReal =
+        msg.forceRealWrite === true &&
+        msg.confirmPhrase === core.REAL_WRITE_CONFIRM_PHRASE;
+
+      const plan = core.loadOperationPlan(database, msg.planId);
+      if (!plan) throw new Error("Plan bulunamadı.");
+
+      // Hedef güvenlik: tüm targetPath'ler allowed kökte olmalı
+      for (const item of plan.items) {
+        if (item.targetPath) {
+          core.assertAllowedWriteTarget(item.targetPath, rootDir);
+        }
+      }
+
+      if (wantReal) {
+        // Açık onay: planı gerçek yazmaya aç + dryRun kapalı settings
+        core.approveOperationPlan(database, msg.planId, {
+          allowRealWrite: true,
+        });
+      }
+
       const settings = {
         ...core.DEFAULT_SETTINGS,
-        dryRun: msg.dryRun !== false ? true : false,
+        dryRun: !wantReal,
       };
-      // Güvenlik: UI'dan gelse bile varsayılan dry-run zorla açık tutulabilir
-      if (msg.forceRealWrite === true) {
-        throw new Error(
-          "Gerçek yazma bu sürümde kapalı. Yalnızca dry-run desteklenir.",
-        );
-      }
-      settings.dryRun = true;
+
       const result = await core.executeOperationPlan(
         database,
         msg.planId,
@@ -203,9 +218,28 @@ async function handle(msg) {
       send({
         type: "plan_executed",
         dryRun: result.dryRun,
+        realWrite: wantReal && !result.dryRun,
         results: result.results,
         plan: core.loadOperationPlan(database, msg.planId),
       });
+      break;
+    }
+    case "classify:file": {
+      const filePath = assertUnderAllowed(msg.path, "sınıflandırma");
+      const result = await core.classifyFile(filePath);
+      send({ type: "classified", result });
+      break;
+    }
+    case "classify:indexed": {
+      const database = ensureDb(msg.dbPath);
+      const rows = database
+        .prepare(`SELECT full_path AS fullPath FROM files ORDER BY full_path`)
+        .all();
+      const results = [];
+      for (const row of rows) {
+        results.push(await core.classifyFile(row.fullPath));
+      }
+      send({ type: "classified_batch", results, count: results.length });
       break;
     }
     case "recycle:list": {

@@ -2,13 +2,17 @@
   "name": "@disk-yonetimi/desktop",
   "version": "0.1.0",
   "private": true,
+  "description": "Disk Yönetimi masaüstü uygulaması",
+  "author": "Dosya Düzenleme",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start:electron": "electron .",
-    "dev:app": "concurrently -k \"vite --host 127.0.0.1 --port 5173\" \"wait-on http://127.0.0.1:5173 && electron .\""
+    "dev:app": "concurrently -k \"vite --host 127.0.0.1 --port 5173\" \"wait-on http://127.0.0.1:5173 && electron .\"",
+    "pack:dir": "npm run build && electron-builder --win dir --config electron-builder.yml",
+    "dist": "npm run build && electron-builder --win nsis --config electron-builder.yml"
   },
   "dependencies": {
     "@disk-yonetimi/core": "0.1.0",
@@ -16,11 +20,13 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/pngjs": "^6.0.5",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
-    "electron": "^35.0.1",
+    "electron": "35.7.5",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.8.2",
     "vite": "^6.2.1",
     "wait-on": "^8.0.3"

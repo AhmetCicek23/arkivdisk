@@ -19,4 +19,7 @@ const c = core.stripesGray(48, 48);
 await writeFile(path.join(dir, "grad-a.bmp"), core.encodeBmp24(a));
 await writeFile(path.join(dir, "grad-b-benzer.bmp"), core.encodeBmp24(b));
 await writeFile(path.join(dir, "serit-farkli.bmp"), core.encodeBmp24(c));
-console.log("seeded", dir);
+await writeFile(path.join(dir, "grad-a.jpg"), core.encodeJpegGray(a));
+await writeFile(path.join(dir, "grad-b-benzer.png"), core.encodePngGray(b));
+await writeFile(path.join(dir, "serit-farkli.jpg"), core.encodeJpegGray(c));
+console.log("seeded bmp/jpeg/png", dir);

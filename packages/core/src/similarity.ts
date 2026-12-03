@@ -1,16 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { AppDatabase } from "./db/database.js";
-import {
-  dHash64,
-  dHashHex,
-  grayFromBmp24,
-  groupSimilarByDHash,
-  type SimilarityGroup,
-} from "./phash.js";
-
-const IMAGE_EXT = new Set([".bmp", ".BMP"]);
+import { dHash64, dHashHex, groupSimilarByDHash, type SimilarityGroup } from "./phash.js";
+import { isDecodableImagePath, loadGrayImage } from "./image-decode.js";
 
 export async function analyzeSimilarImages(
   db: AppDatabase,
@@ -30,11 +22,12 @@ export async function analyzeSimilarImages(
   const candidates: { id: string; path: string; hash: bigint }[] = [];
 
   for (const row of rows) {
-    const ext = path.extname(row.fullPath);
-    if (!IMAGE_EXT.has(ext)) continue;
+    if (!isDecodableImagePath(row.fullPath) && !isDecodableImagePath(row.name)) {
+      const ext = path.extname(row.fullPath).toLowerCase();
+      if (![".bmp", ".jpg", ".jpeg", ".png"].includes(ext)) continue;
+    }
     try {
-      const buf = await readFile(row.fullPath);
-      const gray = grayFromBmp24(buf);
+      const gray = await loadGrayImage(row.fullPath);
       const hash = dHash64(gray);
       candidates.push({ id: row.id, path: row.fullPath, hash });
       db.prepare(
@@ -88,9 +81,7 @@ export function listSimilarityGroupsFromDb(db: AppDatabase): Array<{
   members: Array<{ fileId: string; fullPath: string; name: string; phash: string | null }>;
 }> {
   const groups = db
-    .prepare(
-      `SELECT id, method, threshold FROM similarity_groups ORDER BY id`,
-    )
+    .prepare(`SELECT id, method, threshold FROM similarity_groups ORDER BY id`)
     .all() as Array<{ id: string; method: string; threshold: number }>;
   const memberStmt = db.prepare(
     `SELECT f.id AS fileId, f.full_path AS fullPath, f.name AS name, sm.phash AS phash
