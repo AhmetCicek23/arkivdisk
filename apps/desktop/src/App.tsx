@@ -85,6 +85,14 @@ export function App() {
     setShowOnboarding(shouldShowOnboarding());
   }, []);
 
+  useEffect(() => {
+    const bridge = getApi();
+    if (!bridge?.onShowHelp) return;
+    return bridge.onShowHelp(() => {
+      setShowOnboarding(true);
+    });
+  }, []);
+
   const titles: Record<Tab, string> = {
     dashboard: "Genel bakış",
     scan: "Tarama",
@@ -1138,7 +1146,7 @@ export function App() {
 
       <footer className="about">
         <strong>ArkivDisk</strong>
-        {meta?.version ? ` · v${meta.version}` : " · v0.2.0"} — güvenli tarama,
+        {meta?.version ? ` · v${meta.version}` : " · v0.2.1"} — güvenli tarama,
         mükerrer analizi ve onaylı arşiv planı. Dry-run varsayılan; kalıcı silme
         yok.
       </footer>

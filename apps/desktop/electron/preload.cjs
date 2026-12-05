@@ -33,6 +33,11 @@ const api = {
     ipcRenderer.on("scan:progress", listener);
     return () => ipcRenderer.removeListener("scan:progress", listener);
   },
+  onShowHelp: (handler) => {
+    const listener = (_event, payload) => handler(payload || { kind: "onboarding" });
+    ipcRenderer.on("app:show-help", listener);
+    return () => ipcRenderer.removeListener("app:show-help", listener);
+  },
 };
 
 contextBridge.exposeInMainWorld("arkivDisk", api);

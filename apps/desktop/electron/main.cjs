@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { ScanBridge } = require("./scan-bridge.cjs");
@@ -7,13 +7,126 @@ const { ScanBridge } = require("./scan-bridge.cjs");
 let mainWindow = null;
 const bridge = new ScanBridge();
 
-const projectRoot = path.join(__dirname, "..", "..", "..");
-const testdataPath = path.join(projectRoot, "testdata");
-const dataDir = path.join(projectRoot, ".data");
-const dbPath = path.join(dataDir, "arkivdisk.db");
+function resolvePaths() {
+  if (app.isPackaged) {
+    const userData = app.getPath("userData");
+    const dataDir = path.join(userData, "data");
+    const testdataPath = path.join(process.resourcesPath, "testdata");
+    return {
+      dataDir,
+      testdataPath: fs.existsSync(testdataPath)
+        ? testdataPath
+        : path.join(dataDir, "testdata"),
+      dbPath: path.join(dataDir, "arkivdisk.db"),
+    };
+  }
+  const projectRoot = path.join(__dirname, "..", "..", "..");
+  const dataDir = path.join(projectRoot, ".data");
+  return {
+    dataDir,
+    testdataPath: path.join(projectRoot, "testdata"),
+    dbPath: path.join(dataDir, "arkivdisk.db"),
+  };
+}
+
+let paths = {
+  dataDir: "",
+  testdataPath: "",
+  dbPath: "",
+};
 
 function ensureDataDir() {
-  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(paths.dataDir, { recursive: true });
+}
+
+function sendHelp(kind) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("app:show-help", { kind: kind || "onboarding" });
+    mainWindow.focus();
+  }
+}
+
+function buildAppMenu() {
+  const template = [
+    {
+      label: "Dosya",
+      submenu: [
+        {
+          label: "Çıkış",
+          accelerator: process.platform === "darwin" ? "Cmd+Q" : "Alt+F4",
+          click: () => app.quit(),
+        },
+      ],
+    },
+    {
+      label: "Düzenle",
+      submenu: [
+        { role: "undo", label: "Geri al" },
+        { role: "redo", label: "Yinele" },
+        { type: "separator" },
+        { role: "cut", label: "Kes" },
+        { role: "copy", label: "Kopyala" },
+        { role: "paste", label: "Yapıştır" },
+        { role: "selectAll", label: "Tümünü seç" },
+      ],
+    },
+    {
+      label: "Görünüm",
+      submenu: [
+        { role: "reload", label: "Yenile" },
+        { role: "togglefullscreen", label: "Tam ekran" },
+        { type: "separator" },
+        { role: "resetZoom", label: "Zoom sıfırla" },
+        { role: "zoomIn", label: "Yakınlaştır" },
+        { role: "zoomOut", label: "Uzaklaştır" },
+        { type: "separator" },
+        {
+          label: "Geliştirici araçları",
+          accelerator: "Ctrl+Shift+I",
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.toggleDevTools();
+            }
+          },
+        },
+      ],
+    },
+    {
+      label: "Pencere",
+      submenu: [
+        { role: "minimize", label: "Küçült" },
+        { role: "close", label: "Kapat" },
+      ],
+    },
+    {
+      label: "Yardım",
+      submenu: [
+        {
+          label: "İlk kurulum rehberi",
+          click: () => sendHelp("onboarding"),
+        },
+        {
+          label: "Yardım / güvenli akış",
+          click: () => sendHelp("onboarding"),
+        },
+        { type: "separator" },
+        {
+          label: "GitHub deposu",
+          click: () =>
+            shell.openExternal("https://github.com/AhmetCicek23/arkivdisk"),
+        },
+        {
+          label: "ArkivDisk hakkında",
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send("app:show-help", { kind: "about" });
+            }
+          },
+        },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 function createWindow() {
@@ -25,6 +138,7 @@ function createWindow() {
     minHeight: 640,
     title: "ArkivDisk",
     backgroundColor: "#e8edf2",
+    show: false,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -34,11 +148,37 @@ function createWindow() {
     },
   });
 
+  const indexHtml = path.join(__dirname, "..", "dist", "index.html");
   const devUrl = process.env.VITE_DEV_SERVER_URL || "http://127.0.0.1:5173";
+
+  mainWindow.webContents.on("did-fail-load", (_e, code, desc, url) => {
+    console.error("[ArkivDisk] did-fail-load", { code, desc, url, indexHtml });
+  });
+
+  mainWindow.webContents.on("render-process-gone", (_e, details) => {
+    console.error("[ArkivDisk] render-process-gone", details);
+  });
+
+  mainWindow.once("ready-to-show", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+  });
+
   if (!app.isPackaged) {
-    mainWindow.loadURL(devUrl);
+    mainWindow.loadURL(devUrl).catch((err) => {
+      console.error("[ArkivDisk] loadURL failed", err);
+    });
+  } else if (!fs.existsSync(indexHtml)) {
+    console.error("[ArkivDisk] index.html missing:", indexHtml);
+    mainWindow.loadURL(
+      "data:text/html;charset=utf-8," +
+        encodeURIComponent(
+          "<h1>ArkivDisk</h1><p>Arayüz dosyası bulunamadı (dist/index.html).</p>",
+        ),
+    );
   } else {
-    mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+    mainWindow.loadFile(indexHtml).catch((err) => {
+      console.error("[ArkivDisk] loadFile failed", err);
+    });
   }
 }
 
@@ -60,8 +200,8 @@ function registerIpc() {
   ipcMain.handle("app:getMeta", async () => ({
     name: "ArkivDisk",
     version: app.getVersion(),
-    testdataPath,
-    dbPath,
+    testdataPath: paths.testdataPath,
+    dbPath: paths.dbPath,
     safeDefaults: {
       dryRun: true,
       safeMode: true,
@@ -81,10 +221,10 @@ function registerIpc() {
 
   ipcMain.handle("scan:start", async (_evt, options = {}) => {
     ensureDataDir();
-    const rootPath = options.rootPath || testdataPath;
+    const rootPath = options.rootPath || paths.testdataPath;
     await bridge.send("start", {
       rootPath,
-      dbPath,
+      dbPath: paths.dbPath,
       label: options.label || "testdata",
       computeHash: true,
     });
@@ -129,7 +269,7 @@ function registerIpc() {
     ensureDataDir();
     const event = await bridge.request(
       "duplicates",
-      { dbPath },
+      { dbPath: paths.dbPath },
       "duplicates",
       30000,
     );
@@ -140,7 +280,7 @@ function registerIpc() {
     ensureDataDir();
     const event = await bridge.request(
       "similar:analyze",
-      { dbPath, threshold: options.threshold },
+      { dbPath: paths.dbPath, threshold: options.threshold },
       "similar",
       120000,
     );
@@ -151,7 +291,7 @@ function registerIpc() {
     ensureDataDir();
     const event = await bridge.request(
       "similar:list",
-      { dbPath },
+      { dbPath: paths.dbPath },
       "similar",
       30000,
     );
@@ -161,11 +301,11 @@ function registerIpc() {
   ipcMain.handle("plan:create", async (_evt, options = {}) => {
     ensureDataDir();
     const targetRoot =
-      options.targetRoot || path.join(dataDir, "preview-target");
+      options.targetRoot || path.join(paths.dataDir, "preview-target");
     const event = await bridge.request(
       "plan:create",
       {
-        dbPath,
+        dbPath: paths.dbPath,
         targetRoot,
         dryRun: true,
         defaultAction: options.defaultAction || "copy",
@@ -179,7 +319,7 @@ function registerIpc() {
   ipcMain.handle("plan:approve", async (_evt, planId) => {
     const event = await bridge.request(
       "plan:approve",
-      { dbPath, planId },
+      { dbPath: paths.dbPath, planId },
       "plan",
       30000,
     );
@@ -190,7 +330,7 @@ function registerIpc() {
     const event = await bridge.request(
       "plan:execute",
       {
-        dbPath,
+        dbPath: paths.dbPath,
         planId,
         dryRun: !options.forceRealWrite,
         forceRealWrite: !!options.forceRealWrite,
@@ -206,7 +346,7 @@ function registerIpc() {
     ensureDataDir();
     const event = await bridge.request(
       "classify:indexed",
-      { dbPath },
+      { dbPath: paths.dbPath },
       "classified_batch",
       120000,
     );
@@ -217,7 +357,7 @@ function registerIpc() {
     ensureDataDir();
     const event = await bridge.request(
       "recycle:list",
-      { dbPath },
+      { dbPath: paths.dbPath },
       "recycle",
       30000,
     );
@@ -229,9 +369,9 @@ function registerIpc() {
     const event = await bridge.request(
       "recycle:preview",
       {
-        dbPath,
+        dbPath: paths.dbPath,
         sourcePath,
-        recycleRoot: path.join(dataDir, "recycle"),
+        recycleRoot: path.join(paths.dataDir, "recycle"),
       },
       "recycle_preview",
       30000,
@@ -244,9 +384,9 @@ function registerIpc() {
     const event = await bridge.request(
       "recycle:move",
       {
-        dbPath,
+        dbPath: paths.dbPath,
         sourcePath,
-        recycleRoot: path.join(dataDir, "recycle"),
+        recycleRoot: path.join(paths.dataDir, "recycle"),
         forceRealWrite: !!options.forceRealWrite,
         confirmPhrase: options.confirmPhrase || "",
       },
@@ -261,7 +401,7 @@ function registerIpc() {
     const event = await bridge.request(
       "recycle:restore",
       {
-        dbPath,
+        dbPath: paths.dbPath,
         itemId,
         forceRealWrite: !!options.forceRealWrite,
         confirmPhrase: options.confirmPhrase || "",
@@ -291,7 +431,7 @@ function registerIpc() {
     ensureDataDir();
     const event = await bridge.request(
       "history:list",
-      { dbPath, limit: options.limit ?? 100 },
+      { dbPath: paths.dbPath, limit: options.limit ?? 100 },
       "history",
       30000,
     );
@@ -302,7 +442,7 @@ function registerIpc() {
     ensureDataDir();
     const event = await bridge.request(
       "versions:analyze",
-      { dbPath },
+      { dbPath: paths.dbPath },
       "versions",
       60000,
     );
@@ -313,7 +453,7 @@ function registerIpc() {
     ensureDataDir();
     const event = await bridge.request(
       "versions:list",
-      { dbPath },
+      { dbPath: paths.dbPath },
       "versions",
       30000,
     );
@@ -322,7 +462,9 @@ function registerIpc() {
 }
 
 app.whenReady().then(() => {
+  paths = resolvePaths();
   ensureDataDir();
+  buildAppMenu();
   registerIpc();
   createWindow();
   app.on("activate", () => {

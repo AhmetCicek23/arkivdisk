@@ -20,6 +20,8 @@ extraResources:
     filter:
       - scan-service.mjs
       - scan-service-entry.cjs
+  - from: ../../testdata
+    to: testdata
 win:
   target:
     - target: zip

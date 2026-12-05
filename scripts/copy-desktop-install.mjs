@@ -24,10 +24,18 @@ async function exists(p) {
 
 await mkdir(desktop, { recursive: true });
 
+const pkg = JSON.parse(
+  await (await import("node:fs/promises")).readFile(
+    path.join(root, "apps", "desktop", "package.json"),
+    "utf8",
+  ),
+);
+const ver = pkg.version || "0.0.0";
 const entries = (await exists(releaseDir)) ? await readdir(releaseDir) : [];
 const wanted = entries.filter(
   (name) =>
     /^ArkivDisk/i.test(name) &&
+    name.includes(ver) &&
     (name.endsWith(".exe") || name.endsWith(".zip")),
 );
 
@@ -68,7 +76,7 @@ ${unpackedNote}
 
 ## Sürüm
 
-v0.2.0 · https://github.com/AhmetCicek23/arkivdisk
+v0.2.1 · https://github.com/AhmetCicek23/arkivdisk
 `;
 
 await writeFile(path.join(desktop, "KURULUM.txt"), readme, "utf8");

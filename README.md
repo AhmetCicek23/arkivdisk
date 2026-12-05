@@ -40,7 +40,7 @@ npm run copy:desktop  # Masaüstü\ArkivDisk klasörüne kopyala
 
 ## Sürüm
 
-**v0.2.0** — ArkivDisk markası, onboarding yardımı, profesyonel UI cilası.
+**v0.2.1** — paket UI yolu düzeltmesi (`base: './'`), TR Yardım menüsü, onboarding.
 
 ## Lisans
 

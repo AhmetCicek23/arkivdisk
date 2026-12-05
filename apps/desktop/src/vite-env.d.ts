@@ -203,6 +203,9 @@ interface ArkivDiskApi {
   analyzeVersions: () => Promise<VersionFamilyView[]>;
   listVersions: () => Promise<VersionFamilyView[]>;
   onScanProgress: (handler: (progress: ScanProgressView) => void) => () => void;
+  onShowHelp?: (
+    handler: (payload: { kind?: string }) => void,
+  ) => () => void;
 }
 
 interface Window {
