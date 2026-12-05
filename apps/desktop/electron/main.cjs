@@ -10,7 +10,7 @@ const bridge = new ScanBridge();
 const projectRoot = path.join(__dirname, "..", "..", "..");
 const testdataPath = path.join(projectRoot, "testdata");
 const dataDir = path.join(projectRoot, ".data");
-const dbPath = path.join(dataDir, "disk-yonetimi.db");
+const dbPath = path.join(dataDir, "arkivdisk.db");
 
 function ensureDataDir() {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -23,8 +23,8 @@ function createWindow() {
     height: 860,
     minWidth: 960,
     minHeight: 640,
-    title: "Disk Yönetimi",
-    backgroundColor: "#f5f5f7",
+    title: "ArkivDisk",
+    backgroundColor: "#e8edf2",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -58,7 +58,7 @@ function registerIpc() {
   });
 
   ipcMain.handle("app:getMeta", async () => ({
-    name: "Disk Yönetimi",
+    name: "ArkivDisk",
     version: app.getVersion(),
     testdataPath,
     dbPath,

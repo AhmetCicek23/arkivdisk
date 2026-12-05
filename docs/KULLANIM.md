@@ -1,28 +1,39 @@
-# Disk Yönetimi — sabah demosu
+# ArkivDisk — kullanım
 
-Kök: `C:\dosyaduzenleme` · Dal: `cursor/disk-yonetimi-iskelet-b547` · Sürüm: 0.1.0
+Kök: `C:\dosyaduzenleme` · Sürüm: **0.2.0**
 
-Bu not Ahmet’in sabah hızlı denemesi içindir. Uygulama **kararlı MVP**; yeni büyük özellik beklenmez.
-
-## Güvenli sınırlar (değişmez)
+## Güvenli sınırlar
 
 - **Dry-run varsayılan** — onay olmadan gerçek yazma yok
 - **Kullanıcı diskine yazma yok** — yalnız `testdata`, `.data`, `%TEMP%\disk-yonetimi-sandbox*`
 - **Format yok** · **kalıcı silme yok**
-- Gerçek sandbox işlemleri için onay cümlesi: `GERCEK_KOPYA_ONAY`
-- Kod imzası yok (sertifika yok) — SmartScreen uyarısı normal
+- Gerçek sandbox işlemleri için onay: `GERCEK_KOPYA_ONAY`
+- Kod imzası yok — SmartScreen uyarısı normal olabilir
+
+## İlk açılış
+
+Uygulama ilk açılışta kısa yardım sihirbazı gösterir (güvenli akış + dry-run uyarısı).  
+«Bir daha gösterme» işaretlenebilir; **Yardım** düğmesi ile tekrar açılır.
 
 ## Nasıl açılır
 
-### A) Unpacked exe (en hızlı)
+### A) Masaüstü kurulum klasörü
 
 ```
-C:\dosyaduzenleme\apps\desktop\release\win-unpacked\DiskYonetimi.exe
+%USERPROFILE%\Desktop\ArkivDisk\
 ```
 
-Pencere başlığı: **Disk Yönetimi**.
+- `ArkivDisk-*-x64.exe` — NSIS kurulum
+- `ArkivDisk-Portable-*.exe` — taşınabilir
+- `KURULUM.txt` — kısa kurulum notu
 
-### B) Geliştirme
+### B) Unpacked exe
+
+```
+C:\dosyaduzenleme\apps\desktop\release\win-unpacked\ArkivDisk.exe
+```
+
+### C) Geliştirme
 
 ```powershell
 cd C:\dosyaduzenleme
@@ -30,33 +41,10 @@ npm run build:core
 npm run dev:app
 ```
 
-### C) Installer / portable (isteğe bağlı)
+## Hızlı deneme
 
-`apps\desktop\release\`
-
-- `DiskYonetimi-0.1.0-x64.exe` (NSIS)
-- `DiskYonetimi-Portable-0.1.0.exe`
-- `DiskYonetimi-0.1.0-x64.zip`
-
-> Not: Phase7 sonrası yalnız `win-unpacked` yeniden paketlendi olabilir. Installer eski kalırsa `npm run dist` ile yenilenir; demo için unpacked yeterli.
-
-## Nasıl dene (≈5 dk)
-
-1. **Dashboard** — disk listesi (salt okunur). İstersen Kaynak / Hedef işaretle (yalnız seçim; diske yazılmaz).
-2. **Fixture tara** — `testdata` taranır; pause/cancel dene.
-3. **Mükerrerler / Benzer** — SHA-256 ve dHash grupları; silme yok.
-4. **Sürümler** — aynı isim ailesi + boyut/hash yakınlığı adayları; silme yok.
-5. **Plan** — dry-run önizleme; isteğe bağlı onaylı sandbox kopya.
-6. **Sınıflandır** — foto EXIF, video ftyp/mvhd, PDF/Word hafif ipuçları (OCR yok).
-7. **Geri dönüşüm** — dry-run veya onaylı sandbox taşıma + **geri al**; kalıcı silme yok.
-8. **Geçmiş** — tarama/plan/kopya/recycle olayları (SQLite).
-
-Bağlantı kesilme: seçili kaynak/hedef kaybolursa üstte güvenli durdurma banner’ı (iskelet).
-
-## Test durumu
-
-`npm test` → core **32/32** yeşil (son commit).
-
-## Sabah sonrası backlog
-
-Bkz. plan: sertifika imza, gerçek çoklu-disk tarama, OCR, richer video, restore cilası — **şimdi başlatılmadı**.
+1. **Genel bakış** — disk listesi (salt okunur)
+2. **Fixture tara** — `testdata`
+3. **Mükerrerler / Benzer / Sürümler** — inceleme; silme yok
+4. **İşlem planı** — dry-run önizleme
+5. **Geri dönüşüm** — sandbox dry-run / onaylı taşıma

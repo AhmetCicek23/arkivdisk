@@ -144,7 +144,7 @@ export function encodeMinimalPdf(title = "Test Belge"): Buffer {
 1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj
 2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj
 3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>endobj
-4 0 obj<< /Title (${title}) /Author (DiskYonetimi) >>endobj
+4 0 obj<< /Title (${title}) /Author (ArkivDisk) >>endobj
 trailer<< /Root 1 0 R /Info 4 0 R >>
 %%EOF
 `;

@@ -1,4 +1,9 @@
 import { useEffect, useState, useTransition } from "react";
+import {
+  Onboarding,
+  dismissOnboarding,
+  shouldShowOnboarding,
+} from "./Onboarding";
 
 type Tab =
   | "dashboard"
@@ -22,15 +27,19 @@ function formatBytes(bytes: number): string {
 }
 
 const TABS: Array<[Tab, string]> = [
-  ["dashboard", "Dashboard"],
+  ["dashboard", "Genel bakış"],
   ["scan", "Tarama"],
   ["duplicates", "Mükerrerler"],
   ["similar", "Benzer"],
   ["versions", "Sürümler"],
-  ["plan", "İşlem Planı"],
-  ["recycle", "Geri Dönüşüm"],
+  ["plan", "İşlem planı"],
+  ["recycle", "Geri dönüşüm"],
   ["history", "Geçmiş"],
 ];
+
+function getApi() {
+  return window.arkivDisk ?? window.diskYonetimi;
+}
 
 export function App() {
   const [tab, setTab] = useState<Tab>("dashboard");
@@ -38,6 +47,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<{
     name: string;
+    version?: string;
     testdataPath: string;
     dbPath: string;
   } | null>(null);
@@ -67,23 +77,29 @@ export function App() {
   const [pausedForDisconnect, setPausedForDisconnect] = useState(false);
   const [history, setHistory] = useState<HistoryEventView[]>([]);
   const [versions, setVersions] = useState<VersionFamilyView[]>([]);
-  const hasApi = typeof window !== "undefined" && !!window.diskYonetimi;
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const api = typeof window !== "undefined" ? getApi() : undefined;
+  const hasApi = !!api;
+
+  useEffect(() => {
+    setShowOnboarding(shouldShowOnboarding());
+  }, []);
 
   const titles: Record<Tab, string> = {
-    dashboard: "Dashboard",
-    scan: "Tarama Merkezi",
-    duplicates: "Mükerrer Dosyalar",
-    similar: "Benzer Görseller",
-    versions: "Olası Sürüm Aileleri",
-    plan: "İşlem Planı / Ön İzleme",
-    recycle: "Geri Dönüşüm Kutusu",
-    history: "İşlem Geçmişi",
+    dashboard: "Genel bakış",
+    scan: "Tarama",
+    duplicates: "Mükerrer dosyalar",
+    similar: "Benzer görseller",
+    versions: "Olası sürüm aileleri",
+    plan: "İşlem planı",
+    recycle: "Geri dönüşüm",
+    history: "İşlem geçmişi",
   };
 
   const ledes: Record<Tab, string> = {
     dashboard:
       "Salt okunur disk listesi. Kaynak/hedef işaretleme yerel seçimdir — gerçek disk yazma yok.",
-    scan: "Yalnızca testdata taranır. Pause / cancel / resume desteklenir.",
+    scan: "Yalnızca testdata taranır. Duraklat / iptal / devam desteklenir.",
     duplicates:
       "Korunacak kopyayı seçin. Silme yok; yalnızca onaylı tercih.",
     similar:
@@ -94,7 +110,7 @@ export function App() {
     recycle:
       "Uygulama geri dönüşümü. Geri alma sandbox’ta; kalıcı silme yok. Dry-run varsayılan.",
     history:
-      "Tarama, plan, kopya ve recycle olayları (SQLite). Salt okunur günlük.",
+      "Tarama, plan, kopya ve geri dönüşüm olayları (SQLite). Salt okunur günlük.",
   };
 
   const driveRole = (id: string): DriveRole => {
@@ -123,9 +139,10 @@ export function App() {
   };
 
   const refreshDrives = () => {
-    if (!window.diskYonetimi) {
+    const bridge = getApi();
+    if (!bridge) {
       setError(
-        "Electron API bağlı değil. `npm run dev:app -w @disk-yonetimi/desktop` ile başlatın.",
+        "Electron API bağlı değil. Uygulamayı `npm run dev:app` ile başlatın.",
       );
       return;
     }
@@ -133,11 +150,12 @@ export function App() {
       try {
         setError(null);
         const [m, list] = await Promise.all([
-          window.diskYonetimi!.getMeta(),
-          window.diskYonetimi!.listDrives(),
+          bridge.getMeta(),
+          bridge.listDrives(),
         ]);
         setMeta({
           name: m.name,
+          version: m.version,
           testdataPath: m.testdataPath,
           dbPath: m.dbPath,
         });
@@ -149,8 +167,9 @@ export function App() {
   };
 
   const refreshDuplicates = async () => {
-    if (!window.diskYonetimi) return;
-    const list = await window.diskYonetimi.listDuplicates();
+    const bridge = getApi();
+    if (!bridge) return;
+    const list = await bridge.listDuplicates();
     setGroups(list);
     setKeepMap((prev) => {
       const next = { ...prev };
@@ -163,12 +182,14 @@ export function App() {
 
   useEffect(() => {
     refreshDrives();
-    if (!window.diskYonetimi) return;
-    return window.diskYonetimi.onScanProgress((p) => setProgress(p));
+    const bridge = getApi();
+    if (!bridge) return;
+    return bridge.onScanProgress((p) => setProgress(p));
   }, []);
 
   useEffect(() => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     if (sourceIds.length === 0 && !targetId) {
       setLinkState(null);
       return;
@@ -179,7 +200,7 @@ export function App() {
 
     const tick = async () => {
       try {
-        const list = await window.diskYonetimi!.listDrives();
+        const list = await bridge.listDrives();
         if (cancelled) return;
         for (const d of list) known.set(d.id, d);
         setDrives(list);
@@ -198,7 +219,7 @@ export function App() {
               letter: known.get(targetId)?.letter,
             }
           : null;
-        const state = await window.diskYonetimi!.evaluateDiskLink({
+        const state = await bridge.evaluateDiskLink({
           sources: sourceRefs,
           target: targetRef,
           presentDrives: list.map((d) => ({
@@ -216,10 +237,10 @@ export function App() {
           !pausedForDisconnect
         ) {
           setPausedForDisconnect(true);
-          if (scanning) await window.diskYonetimi!.pauseScan();
+          if (scanning) await bridge.pauseScan();
         }
       } catch {
-        /* iskelet — sessiz */
+        /* bağlantı yoklaması — sessiz */
       }
     };
     tick();
@@ -228,18 +249,18 @@ export function App() {
       cancelled = true;
       window.clearInterval(timer);
     };
-    // drives bilerek bağımlılık değil — known Map ile tamamlanır
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceIds, targetId, pausedForDisconnect, scanning]);
 
   const runScan = async () => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     setScanning(true);
     setScanSummary(null);
     setError(null);
     setTab("scan");
     try {
-      const result = await window.diskYonetimi.startScan({
+      const result = await bridge.startScan({
         rootPath: meta?.testdataPath,
         label: "testdata",
       });
@@ -256,11 +277,12 @@ export function App() {
   };
 
   const runSimilar = async () => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     setBusy(true);
     setError(null);
     try {
-      const groups = await window.diskYonetimi.analyzeSimilar({ threshold: 10 });
+      const groups = await bridge.analyzeSimilar({ threshold: 10 });
       setSimilar(groups);
       setTab("similar");
     } catch (err) {
@@ -271,12 +293,13 @@ export function App() {
   };
 
   const buildPlan = async () => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     setBusy(true);
     setError(null);
     setPlanMsg(null);
     try {
-      const p = await window.diskYonetimi.createPlan({
+      const p = await bridge.createPlan({
         defaultAction: "copy",
       });
       setPlan(p);
@@ -289,12 +312,13 @@ export function App() {
   };
 
   const approveAndDryRun = async () => {
-    if (!window.diskYonetimi || !plan) return;
+    const bridge = getApi();
+    if (!bridge || !plan) return;
     setBusy(true);
     setError(null);
     try {
-      await window.diskYonetimi.approvePlan(plan.id);
-      const executed = await window.diskYonetimi.executePlan(plan.id);
+      await bridge.approvePlan(plan.id);
+      const executed = await bridge.executePlan(plan.id);
       setPlan(executed.plan);
       setPlanMsg(
         `Dry-run tamam: ${executed.results.length} öğe. Gerçek yazma yok. (${executed.results.filter((r) => r.status === "dry_run").length} simülasyon)`,
@@ -307,7 +331,8 @@ export function App() {
   };
 
   const approveAndRealSandboxCopy = async () => {
-    if (!window.diskYonetimi || !plan) return;
+    const bridge = getApi();
+    if (!bridge || !plan) return;
     const ok = window.confirm(
       "Gerçek kopya yalnızca .data/testdata sandbox hedefine yazılır. Silme yok. Devam?",
     );
@@ -315,8 +340,8 @@ export function App() {
     setBusy(true);
     setError(null);
     try {
-      await window.diskYonetimi.approvePlan(plan.id);
-      const executed = await window.diskYonetimi.executePlan(plan.id, {
+      await bridge.approvePlan(plan.id);
+      const executed = await bridge.executePlan(plan.id, {
         forceRealWrite: true,
         confirmPhrase: "GERCEK_KOPYA_ONAY",
       });
@@ -334,13 +359,16 @@ export function App() {
   };
 
   const runClassify = async () => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     setBusy(true);
     try {
-      const results = await window.diskYonetimi.classifyIndexed();
+      const results = await bridge.classifyIndexed();
       setClassifications(results);
       setTab("plan");
-      setPlanMsg(`Sınıflandırma: ${results.length} dosya (uzantı+imza+iskelet metadata).`);
+      setPlanMsg(
+        `Sınıflandırma: ${results.length} dosya (uzantı+imza+iskelet metadata).`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -349,12 +377,14 @@ export function App() {
   };
 
   const refreshRecycle = async () => {
-    if (!window.diskYonetimi) return;
-    setRecycle(await window.diskYonetimi.listRecycle());
+    const bridge = getApi();
+    if (!bridge) return;
+    setRecycle(await bridge.listRecycle());
   };
 
   const previewRecycleFirstDup = async () => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     const victim = groups[0]?.members.find(
       (m) => m.fileId !== keepMap[groups[0].id],
     );
@@ -364,7 +394,7 @@ export function App() {
     }
     setBusy(true);
     try {
-      const out = await window.diskYonetimi.previewRecycle(victim.fullPath);
+      const out = await bridge.previewRecycle(victim.fullPath);
       setPlanMsg(out.message);
       await refreshRecycle();
       setTab("recycle");
@@ -376,7 +406,8 @@ export function App() {
   };
 
   const realRecycleFirstDup = async () => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     const victim = groups[0]?.members.find(
       (m) => m.fileId !== keepMap[groups[0].id],
     );
@@ -390,11 +421,11 @@ export function App() {
     if (!ok) return;
     setBusy(true);
     try {
-      const out = await window.diskYonetimi.moveToRecycle!(victim.fullPath, {
+      const out = await bridge.moveToRecycle!(victim.fullPath, {
         forceRealWrite: true,
         confirmPhrase: "GERCEK_KOPYA_ONAY",
       });
-      setPlanMsg(out.message || "Recycle taşıma tamam.");
+      setPlanMsg(out.message || "Geri dönüşüm taşıma tamam.");
       await refreshRecycle();
       setTab("recycle");
     } catch (err) {
@@ -405,7 +436,8 @@ export function App() {
   };
 
   const restoreItem = async (itemId: string, real: boolean) => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     if (real) {
       const ok = window.confirm(
         "Sandbox geri yükleme: recycle → orijinal yol (kopya). Kalıcı silme yok. Devam?",
@@ -414,7 +446,7 @@ export function App() {
     }
     setBusy(true);
     try {
-      const out = await window.diskYonetimi.restoreRecycle(
+      const out = await bridge.restoreRecycle(
         itemId,
         real
           ? { forceRealWrite: true, confirmPhrase: "GERCEK_KOPYA_ONAY" }
@@ -445,15 +477,17 @@ export function App() {
   };
 
   const refreshHistory = async () => {
-    if (!window.diskYonetimi) return;
-    setHistory(await window.diskYonetimi.listHistory({ limit: 80 }));
+    const bridge = getApi();
+    if (!bridge) return;
+    setHistory(await bridge.listHistory({ limit: 80 }));
   };
 
   const runVersions = async () => {
-    if (!window.diskYonetimi) return;
+    const bridge = getApi();
+    if (!bridge) return;
     setBusy(true);
     try {
-      const families = await window.diskYonetimi.analyzeVersions();
+      const families = await bridge.analyzeVersions();
       setVersions(families);
       setTab("versions");
       setPlanMsg(`Sürüm adayları: ${families.length} aile (silmesiz).`);
@@ -464,24 +498,40 @@ export function App() {
     }
   };
 
+  const closeOnboarding = (dontShowAgain: boolean) => {
+    if (dontShowAgain) dismissOnboarding();
+    setShowOnboarding(false);
+  };
+
   return (
     <div className="app">
+      <Onboarding open={showOnboarding} onClose={closeOnboarding} />
+
       <header className="top">
         <div>
-          <p className="brand">{meta?.name ?? "Disk Yönetimi"}</p>
+          <p className="brand">{meta?.name ?? "ArkivDisk"}</p>
           <h1>{titles[tab]}</h1>
           <p className="lede">{ledes[tab]}</p>
         </div>
-        {tab === "dashboard" && (
+        <div className="top-actions">
           <button
             type="button"
-            className="btn"
-            onClick={refreshDrives}
-            disabled={pending}
+            className="btn ghost"
+            onClick={() => setShowOnboarding(true)}
           >
-            {pending ? "Yenileniyor…" : "Diskleri yenile"}
+            Yardım
           </button>
-        )}
+          {tab === "dashboard" && (
+            <button
+              type="button"
+              className="btn"
+              onClick={refreshDrives}
+              disabled={pending}
+            >
+              {pending ? "Yenileniyor…" : "Diskleri yenile"}
+            </button>
+          )}
+        </div>
       </header>
 
       <nav className="nav" aria-label="Ekranlar">
@@ -524,14 +574,22 @@ export function App() {
           </p>
           <p className="meta-line">{linkState.uiHint}</p>
           {linkState.canResume && (
-            <button type="button" className="btn ghost" onClick={acknowledgeReconnect}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={acknowledgeReconnect}
+            >
               Bağlantıyı onayla / devam hazır
             </button>
           )}
         </aside>
       )}
 
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       {planMsg && tab !== "plan" && <p className="ok-msg">{planMsg}</p>}
 
       {tab === "dashboard" && (
@@ -541,7 +599,10 @@ export function App() {
             diske yazılmaz / formatlanmaz.
           </p>
           {drives.length === 0 && !error && (
-            <p className="empty">Henüz disk listesi yok.</p>
+            <p className="empty">
+              Henüz disk listesi yok. «Diskleri yenile» ile tekrar deneyin veya
+              Yardım’dan güvenli akışı okuyun.
+            </p>
           )}
           {drives.map((drive) => {
             const pct =
@@ -565,7 +626,10 @@ export function App() {
                     {role !== "none" && (
                       <>
                         {" "}
-                        · <strong>{role === "source" ? "Kaynak" : "Hedef"}</strong>
+                        ·{" "}
+                        <strong>
+                          {role === "source" ? "Kaynak" : "Hedef"}
+                        </strong>
                       </>
                     )}
                   </span>
@@ -601,19 +665,44 @@ export function App() {
             <button type="button" className="btn ghost" onClick={clearRoles}>
               Seçimleri temizle
             </button>
-            <button type="button" className="btn" onClick={runScan} disabled={scanning || !hasApi}>
+            <button
+              type="button"
+              className="btn"
+              onClick={runScan}
+              disabled={scanning || !hasApi}
+            >
               Fixture tara
             </button>
-            <button type="button" className="btn ghost" onClick={runSimilar} disabled={busy || !hasApi}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={runSimilar}
+              disabled={busy || !hasApi}
+            >
               Benzer analiz
             </button>
-            <button type="button" className="btn ghost" onClick={buildPlan} disabled={busy || !hasApi}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={buildPlan}
+              disabled={busy || !hasApi}
+            >
               Plan oluştur
             </button>
-            <button type="button" className="btn ghost" onClick={runClassify} disabled={busy || !hasApi}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={runClassify}
+              disabled={busy || !hasApi}
+            >
               Sınıflandır
             </button>
-            <button type="button" className="btn ghost" onClick={runVersions} disabled={busy || !hasApi}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={runVersions}
+              disabled={busy || !hasApi}
+            >
               Sürüm adayları
             </button>
             <button
@@ -635,19 +724,45 @@ export function App() {
       {tab === "scan" && (
         <section className="panel" aria-label="Tarama">
           <div className="actions row">
-            <button type="button" className="btn" onClick={runScan} disabled={scanning || !hasApi}>
+            <button
+              type="button"
+              className="btn"
+              onClick={runScan}
+              disabled={scanning || !hasApi}
+            >
               {scanning ? "Taranıyor…" : "Testdata tara"}
             </button>
-            <button type="button" className="btn ghost" disabled={!scanning} onClick={() => window.diskYonetimi?.pauseScan()}>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={!scanning}
+              onClick={() => getApi()?.pauseScan()}
+            >
               Duraklat
             </button>
-            <button type="button" className="btn ghost" disabled={!scanning} onClick={() => window.diskYonetimi?.resumeScan()}>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={!scanning}
+              onClick={() => getApi()?.resumeScan()}
+            >
               Devam
             </button>
-            <button type="button" className="btn ghost danger" disabled={!scanning} onClick={() => window.diskYonetimi?.cancelScan()}>
+            <button
+              type="button"
+              className="btn ghost danger"
+              disabled={!scanning}
+              onClick={() => getApi()?.cancelScan()}
+            >
               İptal
             </button>
           </div>
+          {!progress && !scanSummary && (
+            <p className="empty">
+              Henüz tarama yok. «Testdata tara» ile güvenli fixture taramasını
+              başlatın.
+            </p>
+          )}
           {progress && (
             <article className="drive">
               <div className="drive-head">
@@ -658,7 +773,9 @@ export function App() {
                 Dosya {progress.filesSeen} · Hash {progress.hashed} ·{" "}
                 {formatBytes(progress.bytesSeen)}
               </p>
-              {progress.currentPath && <p className="path">{progress.currentPath}</p>}
+              {progress.currentPath && (
+                <p className="path">{progress.currentPath}</p>
+              )}
             </article>
           )}
           {scanSummary && <p className="ok-msg">{scanSummary}</p>}
@@ -668,15 +785,31 @@ export function App() {
       {tab === "duplicates" && (
         <section className="panel" aria-label="Mükerrerler">
           <div className="actions row">
-            <button type="button" className="btn ghost" onClick={() => refreshDuplicates().catch((e) => setError(String(e)))}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() =>
+                refreshDuplicates().catch((e) => setError(String(e)))
+              }
+            >
               Yenile
             </button>
-            <button type="button" className="btn ghost" onClick={previewRecycleFirstDup} disabled={busy}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={previewRecycleFirstDup}
+              disabled={busy}
+            >
               Seçilmeyen için geri dönüşüm önizle
             </button>
             <span className="pill">Silme yok</span>
           </div>
-          {groups.length === 0 && <p className="empty">Mükerrer grup yok.</p>}
+          {groups.length === 0 && (
+            <p className="empty">
+              Mükerrer grup yok. Önce taramayı tamamlayın; sonuçlar burada
+              listelenir.
+            </p>
+          )}
           {groups.map((group) => (
             <article key={group.id} className="drive dup">
               <div className="drive-head">
@@ -696,7 +829,10 @@ export function App() {
                         name={`keep-${group.id}`}
                         checked={keepMap[group.id] === m.fileId}
                         onChange={() =>
-                          setKeepMap((prev) => ({ ...prev, [group.id]: m.fileId }))
+                          setKeepMap((prev) => ({
+                            ...prev,
+                            [group.id]: m.fileId,
+                          }))
                         }
                       />
                       <span>
@@ -715,7 +851,12 @@ export function App() {
       {tab === "similar" && (
         <section className="panel" aria-label="Benzer">
           <div className="actions row">
-            <button type="button" className="btn" onClick={runSimilar} disabled={busy || !hasApi}>
+            <button
+              type="button"
+              className="btn"
+              onClick={runSimilar}
+              disabled={busy || !hasApi}
+            >
               {busy ? "Analiz…" : "dHash analiz (BMP fixture)"}
             </button>
             <span className="pill">Otomatik silme yok</span>
@@ -735,7 +876,9 @@ export function App() {
                 {g.members.map((m, idx) => (
                   <li key={m.fileId || m.id || idx}>
                     <span>
-                      <strong>{m.name || pathName(m.path || m.fullPath)}</strong>
+                      <strong>
+                        {m.name || pathName(m.path || m.fullPath)}
+                      </strong>
                       <em>{m.fullPath || m.path}</em>
                       {(m.phash || m.hash) && (
                         <em className="hash">{m.phash || m.hash}</em>
@@ -752,7 +895,12 @@ export function App() {
       {tab === "plan" && (
         <section className="panel" aria-label="Plan">
           <div className="actions row">
-            <button type="button" className="btn" onClick={buildPlan} disabled={busy || !hasApi}>
+            <button
+              type="button"
+              className="btn"
+              onClick={buildPlan}
+              disabled={busy || !hasApi}
+            >
               Plan oluştur
             </button>
             <button
@@ -771,9 +919,6 @@ export function App() {
             >
               Onayla + gerçek sandbox kopya
             </button>
-            <span className="pill">
-              Taşıma = kopya; kaynak silme kapalı (recycle önizleme ayrı)
-            </span>
             <button
               type="button"
               className="btn ghost"
@@ -805,7 +950,12 @@ export function App() {
               </ul>
             </article>
           )}
-          {!plan && <p className="empty">Önce tarama, sonra plan oluşturun.</p>}
+          {!plan && (
+            <p className="empty">
+              Plan yok. Önce tarama yapın, sonra «Plan oluştur» ile dry-run
+              önizleme alın.
+            </p>
+          )}
           {plan && (
             <article className="drive">
               <div className="drive-head">
@@ -832,7 +982,9 @@ export function App() {
                 ))}
               </ul>
               {plan.items.length > 40 && (
-                <p className="meta-line">… ve {plan.items.length - 40} öğe daha</p>
+                <p className="meta-line">
+                  … ve {plan.items.length - 40} öğe daha
+                </p>
               )}
             </article>
           )}
@@ -842,7 +994,12 @@ export function App() {
       {tab === "versions" && (
         <section className="panel" aria-label="Sürüm aileleri">
           <div className="actions row">
-            <button type="button" className="btn" onClick={runVersions} disabled={busy || !hasApi}>
+            <button
+              type="button"
+              className="btn"
+              onClick={runVersions}
+              disabled={busy || !hasApi}
+            >
               Analiz et
             </button>
             <span className="pill">Silme yok · yalnız aday gruplar</span>
@@ -892,7 +1049,7 @@ export function App() {
           </div>
           {history.length === 0 && (
             <p className="empty">
-              Kayıt yok. Tarama / plan / recycle sonrası burada görünür.
+              Kayıt yok. Tarama / plan / geri dönüşüm sonrası burada görünür.
             </p>
           )}
           {history.map((ev) => (
@@ -920,16 +1077,30 @@ export function App() {
             >
               Yenile
             </button>
-            <button type="button" className="btn ghost" onClick={previewRecycleFirstDup} disabled={busy}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={previewRecycleFirstDup}
+              disabled={busy}
+            >
               Dry-run önizleme
             </button>
-            <button type="button" className="btn ghost" onClick={realRecycleFirstDup} disabled={busy}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={realRecycleFirstDup}
+              disabled={busy}
+            >
               Onaylı sandbox taşıma
             </button>
-            <span className="pill">Windows Geri Dönüşüm Kutusu değil · kalıcı silme yok</span>
+            <span className="pill">
+              Windows Geri Dönüşüm Kutusu değil · kalıcı silme yok
+            </span>
           </div>
           {recycle.length === 0 && (
-            <p className="empty">Kayıt yok. Dry-run önizleme ile taslak oluşturulabilir.</p>
+            <p className="empty">
+              Kayıt yok. Dry-run önizleme ile taslak oluşturulabilir.
+            </p>
           )}
           {recycle.map((item) => (
             <article key={item.id} className="drive">
@@ -964,6 +1135,13 @@ export function App() {
           ))}
         </section>
       )}
+
+      <footer className="about">
+        <strong>ArkivDisk</strong>
+        {meta?.version ? ` · v${meta.version}` : " · v0.2.0"} — güvenli tarama,
+        mükerrer analizi ve onaylı arşiv planı. Dry-run varsayılan; kalıcı silme
+        yok.
+      </footer>
     </div>
   );
 }

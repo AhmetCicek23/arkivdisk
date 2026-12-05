@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("diskYonetimi", {
+const api = {
   getMeta: () => ipcRenderer.invoke("app:getMeta"),
   listDrives: () => ipcRenderer.invoke("drives:list"),
   getDefaultSettings: () => ipcRenderer.invoke("settings:defaults"),
@@ -33,4 +33,8 @@ contextBridge.exposeInMainWorld("diskYonetimi", {
     ipcRenderer.on("scan:progress", listener);
     return () => ipcRenderer.removeListener("scan:progress", listener);
   },
-});
+};
+
+contextBridge.exposeInMainWorld("arkivDisk", api);
+// Geçici uyumluluk — eski preload adı
+contextBridge.exposeInMainWorld("diskYonetimi", api);

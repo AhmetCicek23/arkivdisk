@@ -119,7 +119,7 @@ interface VersionFamilyView {
   }>;
 }
 
-interface DiskYonetimiApi {
+interface ArkivDiskApi {
   getMeta: () => Promise<{
     name: string;
     version: string;
@@ -206,5 +206,7 @@ interface DiskYonetimiApi {
 }
 
 interface Window {
-  diskYonetimi?: DiskYonetimiApi;
+  arkivDisk?: ArkivDiskApi;
+  /** @deprecated Geçici uyumluluk */
+  diskYonetimi?: ArkivDiskApi;
 }

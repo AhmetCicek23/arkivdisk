@@ -1,24 +1,25 @@
 {
-  "name": "disk-yonetimi",
-  "version": "0.1.0",
+  "name": "arkivdisk",
+  "version": "0.2.0",
   "private": true,
-  "description": "Çoklu disk tarama, mükerrer analizi ve güvenli arşivleme",
+  "description": "ArkivDisk — çoklu disk tarama, mükerrer analizi ve güvenli arşivleme",
   "workspaces": [
     "apps/*",
     "packages/*"
   ],
   "scripts": {
-    "build:core": "npm run build -w @disk-yonetimi/core",
-    "test": "npm run test -w @disk-yonetimi/core",
-    "test:core": "npm run test -w @disk-yonetimi/core",
-    "dev": "npm run dev -w @disk-yonetimi/desktop",
-    "build": "npm run build -w @disk-yonetimi/core && npm run build -w @disk-yonetimi/desktop",
-    "typecheck": "npm run typecheck -w @disk-yonetimi/core && npm run typecheck -w @disk-yonetimi/desktop",
-    "pack:dir": "npm run build && npm run pack:dir -w @disk-yonetimi/desktop",
-    "dist": "npm run build && npm run dist -w @disk-yonetimi/desktop",
+    "build:core": "npm run build -w @arkivdisk/core",
+    "test": "npm run test -w @arkivdisk/core",
+    "test:core": "npm run test -w @arkivdisk/core",
+    "dev": "npm run dev -w @arkivdisk/desktop",
+    "build": "npm run build -w @arkivdisk/core && npm run build -w @arkivdisk/desktop",
+    "typecheck": "npm run typecheck -w @arkivdisk/core && npm run typecheck -w @arkivdisk/desktop",
+    "pack:dir": "npm run build && npm run pack:dir -w @arkivdisk/desktop",
+    "dist": "npm run build && npm run dist -w @arkivdisk/desktop",
     "seed:images": "npm run build:core && node scripts/seed-image-fixtures.mjs",
     "generate:icon": "node scripts/generate-icon.mjs",
-    "dev:app": "npm run build:core && npm run dev:app -w @disk-yonetimi/desktop"
+    "dev:app": "npm run build:core && npm run dev:app -w @arkivdisk/desktop",
+    "copy:desktop": "node scripts/copy-desktop-install.mjs"
   },
   "engines": {
     "node": ">=20"

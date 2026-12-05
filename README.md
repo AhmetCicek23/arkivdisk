@@ -1,35 +1,47 @@
-# Disk Yönetimi ve Akıllı Arşivleme
+# ArkivDisk
 
-Windows masaüstü uygulaması: çoklu taşınabilir disk tarama, SHA-256 mükerrer tespiti, sınıflandırma ve **kullanıcı onaylı** arşivleme.
+**TR:** Windows masaüstü uygulaması — bağlı diskleri tarar, mükerrer/benzer dosyaları bulur, güvenli arşiv planı üretir.  
+**EN:** Windows desktop app for multi-disk scanning, duplicate/similar detection, and safe archive planning.
 
-Kaynak gereksinimler: `Disk_Yonetimi_Cursor_Ana_Prompt.md`
+## Güvenlik / Safety
 
-## Güvenlik
+| TR | EN |
+|----|----|
+| Varsayılan **dry-run** ve güvenli mod | Default **dry-run** + safe mode |
+| Otomatik silme / format **kapalı** | No auto-delete / format |
+| Kullanıcı diskine izinsiz yazma yok | No unauthorized writes to user disks |
+| Kalıcı silme yok | No permanent deletion |
 
-- Varsayılan **dry-run** ve **güvenli mod** açık
-- Otomatik silme / format **kapalı**
-- Gerçek kullanıcı verisinde yıkıcı işlem çalıştırılmaz
+Gerçek sandbox yazma için onay cümlesi: `GERCEK_KOPYA_ONAY`.
 
-## Geliştirme
+## Geliştirme / Development
 
 ```powershell
 cd C:\dosyaduzenleme
 npm install
 npm run build:core
 npm test
-npm run dev:app -w @disk-yonetimi/desktop
+npm run dev:app
 ```
 
-Sabah demosu / unpacked exe: [docs/KULLANIM.md](docs/KULLANIM.md) · paket: [docs/PAKETLEME.md](docs/PAKETLEME.md)
-
-Disk listesi (CLI, salt okunur):
+Paketleme:
 
 ```powershell
-node scripts/list-drives.mjs
+npm run dist          # NSIS + portable + zip
+npm run copy:desktop  # Masaüstü\ArkivDisk klasörüne kopyala
 ```
 
-## Yapı
+## Yapı / Layout
 
-- `packages/core` — tarama, hash, DB, disk algılama
-- `apps/desktop` — Electron + React (TR)
-- `PROJECT_PLAN.md` / `ARCHITECTURE.md` — Aşama 1 dokümanları
+- `packages/core` — tarama, hash, plan, recycle, geçmiş
+- `apps/desktop` — Electron + React (Türkçe UI)
+- `docs/` — kullanım, güvenlik, paketleme
+- `testdata/` — güvenli fixture’lar (kişisel veri yok)
+
+## Sürüm
+
+**v0.2.0** — ArkivDisk markası, onboarding yardımı, profesyonel UI cilası.
+
+## Lisans
+
+MIT — [LICENSE](LICENSE)

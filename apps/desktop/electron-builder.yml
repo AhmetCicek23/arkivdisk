@@ -1,13 +1,11 @@
-appId: com.dosyaduzenleme.diskyonetimi
-# NSIS ara kurucu çalıştırma adımı unicode ürün adında spawn UNKNOWN verebiliyor;
-# paket dosya adı ASCII, UI başlığı uygulamada Türkçe kalır.
-productName: DiskYonetimi
-copyright: Copyright Dosya Duzenleme
+appId: com.arkivdisk.app
+# NSIS ASCII ürün adı (unicode/boşluk spawn sorununu önler); UI markası ArkivDisk.
+productName: ArkivDisk
+copyright: Copyright Ahmet Cicek
 electronVersion: 35.7.5
 directories:
   output: release
   buildResources: build
-# build/icon.ico — kod imzası yok (sertifika yok); signExecutable false (ikon/metadata yine uygulanır)
 files:
   - dist/**
   - electron/**
@@ -33,15 +31,14 @@ win:
     - target: nsis
       arch:
         - x64
-  artifactName: DiskYonetimi-${version}-${arch}.${ext}
-  # İkon/versiyon kaynağı düzenlensin; Authenticode imza atlanır (sertifika yok)
+  artifactName: ArkivDisk-${version}-${arch}.${ext}
   signExecutable: false
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
-  shortcutName: DiskYonetimi
+  shortcutName: ArkivDisk
   packElevateHelper: false
   differentialPackage: false
 portable:
-  artifactName: DiskYonetimi-Portable-${version}.${ext}
+  artifactName: ArkivDisk-Portable-${version}.${ext}

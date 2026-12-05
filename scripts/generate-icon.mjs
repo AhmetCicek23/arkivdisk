@@ -28,22 +28,22 @@ function diskIcon(size) {
         b = 0,
         a = 0;
       if (d <= rOuter && d >= rHole) {
-        // mavi halka (disk)
+        // teal halka (arkiv / disk)
         const t = (d - rHole) / (rOuter - rHole);
-        r = Math.round(0 + 30 * t);
-        g = Math.round(113 + 40 * (1 - t));
-        b = Math.round(227 - 40 * t);
+        r = Math.round(15 + 20 * t);
+        g = Math.round(110 - 20 * t);
+        b = Math.round(106 + 10 * (1 - t));
         a = 255;
         // highlight
         if (dy < -rOuter * 0.2 && d < rOuter * 0.85) {
-          r = Math.min(255, r + 40);
-          g = Math.min(255, g + 40);
-          b = Math.min(255, b + 20);
+          r = Math.min(255, r + 35);
+          g = Math.min(255, g + 45);
+          b = Math.min(255, b + 30);
         }
       } else if (d < rHole) {
-        r = 245;
-        g = 245;
-        b = 247;
+        r = 247;
+        g = 249;
+        b = 251;
         a = 255;
       }
       png.data[i] = r;
@@ -69,11 +69,11 @@ await writeFile(path.join(buildDir, "icon.ico"), ico);
 
 // SVG kaynak
 const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Disk Yönetimi">
-  <rect width="256" height="256" rx="48" fill="#f2f2f7"/>
-  <circle cx="128" cy="128" r="88" fill="#0071e3"/>
-  <circle cx="128" cy="128" r="28" fill="#f5f5f7"/>
-  <ellipse cx="100" cy="96" rx="36" ry="18" fill="#5ac8fa" opacity="0.55"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="ArkivDisk">
+  <rect width="256" height="256" rx="48" fill="#e8edf2"/>
+  <circle cx="128" cy="128" r="88" fill="#0f6e6a"/>
+  <circle cx="128" cy="128" r="28" fill="#f7f9fb"/>
+  <ellipse cx="100" cy="96" rx="36" ry="18" fill="#5aa8a4" opacity="0.55"/>
 </svg>`;
 await writeFile(path.join(buildDir, "icon.svg"), svg);
 console.log("icon written", buildDir);

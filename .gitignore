@@ -14,8 +14,18 @@ Thumbs.db
 .idea/
 .env
 .env.local
+.env.*
 apps/desktop/dist-electron/
 apps/desktop/release/
 coverage/
 .turbo/
 *.tsbuildinfo
+
+# Kişisel / yerel
+AgentStores/
+**/AgentStores/**
+*.pem
+*.p12
+*.pfx
+credentials*
+secrets*

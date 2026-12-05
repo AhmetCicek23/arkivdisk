@@ -55,7 +55,7 @@ function ensureDb(dbPath) {
   }
   if (!db) {
     const target =
-      dbPath || path.join(rootDir, ".data", "disk-yonetimi.db");
+      dbPath || path.join(rootDir, ".data", "arkivdisk.db");
     db = core.openDatabase(target);
   }
   return db;
