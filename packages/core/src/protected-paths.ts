@@ -26,3 +26,11 @@ export function shouldSkipByDefault(
   if (!protectSystemFolders) return false;
   return isProtectedPath(filePath);
 }
+
+/** ArkivDisk'in kendi yönettiği klasörler (disk kökündeki geri dönüşüm). Tarama/düzenleme bunları atlar. */
+export const APP_RECYCLE_DIR_NAME = ".arkivdisk-geri-donusum";
+
+export function isAppManagedPath(filePath: string): boolean {
+  const parts = path.normalize(filePath).split(/[/\\]+/).filter(Boolean);
+  return parts.some((part) => part.toLowerCase() === APP_RECYCLE_DIR_NAME);
+}

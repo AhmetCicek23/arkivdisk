@@ -1,6 +1,6 @@
 {
   "name": "arkivdisk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "ArkivDisk — çoklu disk tarama, mükerrer analizi ve güvenli arşivleme",
   "workspaces": [
@@ -9,10 +9,11 @@
   ],
   "scripts": {
     "build:core": "npm run build -w @arkivdisk/core",
+    "bundle:core": "npm run build:core && node scripts/bundle-core.mjs && node scripts/pack-core-resources.mjs",
     "test": "npm run test -w @arkivdisk/core",
     "test:core": "npm run test -w @arkivdisk/core",
     "dev": "npm run dev -w @arkivdisk/desktop",
-    "build": "npm run build -w @arkivdisk/core && npm run build -w @arkivdisk/desktop",
+    "build": "npm run bundle:core && npm run build -w @arkivdisk/desktop",
     "typecheck": "npm run typecheck -w @arkivdisk/core && npm run typecheck -w @arkivdisk/desktop",
     "pack:dir": "npm run build && npm run pack:dir -w @arkivdisk/desktop",
     "dist": "npm run build && npm run dist -w @arkivdisk/desktop",
@@ -29,5 +30,8 @@
     "esbuild@0.28.2": true,
     "esbuild@0.25.12": true,
     "electron-winstaller@5.4.0": true
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
   }
 }

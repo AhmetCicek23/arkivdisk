@@ -36,6 +36,131 @@ function configure(paths) {
     extraRoots: [paths.dataDir, paths.testdataPath].filter(Boolean),
   };
   fs.mkdirSync(ctx.dataDir, { recursive: true });
+  loadApprovedRoots();
+}
+
+/* ---------- Kullanıcının onayladığı kökler (taranan disk/klasör, seçilen hedef) ---------- */
+
+/** @type {Set<string>} */
+let approvedRoots = new Set();
+
+function approvedRootsFile() {
+  return path.join(ctx.dataDir, "approved-roots.json");
+}
+
+function loadApprovedRoots() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(approvedRootsFile(), "utf8"));
+    approvedRoots = new Set(Array.isArray(raw) ? raw.map((r) => path.resolve(r)) : []);
+  } catch {
+    approvedRoots = new Set();
+  }
+}
+
+function saveApprovedRoots() {
+  try {
+    fs.writeFileSync(approvedRootsFile(), JSON.stringify([...approvedRoots], null, 2));
+  } catch {
+    /* kalıcı olmasa da oturum içinde çalışır */
+  }
+}
+
+const WINDOWS_SYSTEM_DIRS = [
+  "windows",
+  "program files",
+  "program files (x86)",
+  "programdata",
+  "$recycle.bin",
+  "system volume information",
+  "recovery",
+];
+
+function isInside(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!!rel && !rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function realResolve(p) {
+  const resolved = path.resolve(p);
+  try {
+    return fs.realpathSync.native(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function systemDriveRoot() {
+  return path.resolve((process.env.SystemDrive || "C:") + "\\").toLowerCase();
+}
+
+/** Sistem klasörü ya da korumalı yol mu? */
+function isSystemPath(p) {
+  const resolved = realResolve(p);
+  const lower = resolved.toLowerCase();
+  // Sistem diskinin kökü ve kullanıcı profili (AppData, Başlangıç vb.) kök olarak kabul edilmez
+  if (lower === systemDriveRoot()) return true;
+  const appData = process.env.APPDATA ? path.resolve(process.env.APPDATA).toLowerCase() : null;
+  const localAppData = process.env.LOCALAPPDATA ? path.resolve(process.env.LOCALAPPDATA).toLowerCase() : null;
+  for (const sys of [appData, localAppData]) {
+    if (sys && (lower === sys || lower.startsWith(sys + path.sep))) return true;
+  }
+  const home = process.env.USERPROFILE ? path.resolve(process.env.USERPROFILE).toLowerCase() : null;
+  if (home && lower === home) return true;
+  const parts = resolved.split(/[\\/]+/).filter(Boolean);
+  // C:\Windows, C:\Program Files ... (sürücü kökünün hemen altı)
+  if (parts.length >= 2 && WINDOWS_SYSTEM_DIRS.includes(parts[1].toLowerCase())) {
+    return true;
+  }
+  if (core?.isProtectedPath && core.isProtectedPath(resolved)) return true;
+  return false;
+}
+
+/**
+ * Yalnızca güvenilir main-process kaynaklarından çağrılır:
+ * işletim sistemi klasör seçicisi ya da listDrivesLocal() ile bulunan, sistem diski olmayan sürücü.
+ */
+function approveRoot(rootPath) {
+  if (!rootPath) return;
+  const resolved = realResolve(rootPath);
+  if (isSystemPath(resolved)) {
+    throw new Error(`Bu klasör sistem klasörü olduğu için kullanılamaz: ${resolved}`);
+  }
+  if (!approvedRoots.has(resolved)) {
+    approvedRoots.add(resolved);
+    saveApprovedRoots();
+  }
+}
+
+/** Kök ya önceden onaylı (klasör seçici) ya da main'in listelediği, sistem diski olmayan sürücü olmalı. */
+async function ensureTrustedRoot(rootPath) {
+  if (findApprovedRoot(rootPath)) return;
+  const drives = await listDrivesLocal().catch(() => []);
+  const resolvedRoot = path.resolve(rootPath).toLowerCase();
+  const isListedDrive = drives.some(
+    (d) => d.rootPath && path.resolve(d.rootPath).toLowerCase() === resolvedRoot,
+  );
+  if (!isListedDrive) {
+    throw new Error("Bu klasör henüz seçilmedi. Lütfen 'Klasör seç' ile seçin.");
+  }
+  approveRoot(rootPath);
+}
+
+function findApprovedRoot(target) {
+  const resolved = realResolve(target);
+  for (const root of approvedRoots) {
+    if (isInside(root, resolved)) return root;
+  }
+  return null;
+}
+
+/** Aynı diskte geri dönüşüm klasörü (taşıma hızlı olur, C: dolmaz). */
+function recycleRootFor(sourcePath) {
+  const resolved = path.resolve(sourcePath);
+  if (findApprovedRoot(resolved)) {
+    const driveRoot = path.parse(resolved).root;
+    return path.join(driveRoot, ".arkivdisk-geri-donusum");
+  }
+  return path.join(ctx.dataDir, "recycle");
 }
 
 function ensureDb(dbPath) {
@@ -48,11 +173,22 @@ function ensureDb(dbPath) {
 }
 
 function assertAllowed(targetPath, label = "yol") {
-  return core.assertAllowedWriteTarget(
-    targetPath,
-    ctx.projectRoot,
-    ctx.extraRoots,
-  );
+  const resolved = path.resolve(targetPath);
+  if (isSystemPath(resolved)) {
+    throw new Error(`Güvenlik: sistem klasörlerine dokunulmaz (${label}): ${resolved}`);
+  }
+  const extra = [...ctx.extraRoots, ...approvedRoots];
+  // Geri dönüşüm klasörleri (disk kökünde) de izinli
+  for (const root of approvedRoots) {
+    extra.push(path.join(path.parse(root).root, ".arkivdisk-geri-donusum"));
+  }
+  try {
+    return core.assertAllowedWriteTarget(resolved, ctx.projectRoot, extra);
+  } catch {
+    throw new Error(
+      `Bu konuma yazma izni yok (${label}): ${resolved}. Önce bu diski/klasörü tarayın veya hedef olarak seçin.`,
+    );
+  }
 }
 
 function createCoreHost(emit) {
@@ -71,7 +207,10 @@ function createCoreHost(emit) {
       if (activeSession) throw new Error("Zaten aktif tarama var.");
       const root = rootPath || ctx.testdataPath;
       if (!root || !fs.existsSync(root)) {
-        throw new Error(`Örnek klasör bulunamadı: ${root || "?"}`);
+        throw new Error(`Klasör ya da disk bulunamadı: ${root || "?"}. Disk bağlı mı?`);
+      }
+      if (rootPath && path.resolve(rootPath) !== path.resolve(ctx.testdataPath || "")) {
+        await ensureTrustedRoot(rootPath);
       }
       const database = ensureDb(dbPath);
       activeSession = new c.ScanSession({
@@ -167,6 +306,13 @@ function createCoreHost(emit) {
 
     async createPlan(dbPath, options = {}) {
       const c = await loadCore();
+      if (options.targetRoot && !findApprovedRoot(options.targetRoot)) {
+        // Hedef yalnızca klasör seçiciyle onaylanmış olabilir; aksi halde varsayılan güvenli alan
+        const def = path.join(ctx.dataDir, "preview-target");
+        if (path.resolve(options.targetRoot) !== path.resolve(def)) {
+          throw new Error("Hedef klasörü önce 'Klasör seç' ile seçin.");
+        }
+      }
       const database = ensureDb(dbPath);
       const targetRoot = assertAllowed(
         options.targetRoot || path.join(ctx.dataDir, "preview-target"),
@@ -249,7 +395,7 @@ function createCoreHost(emit) {
       const c = await loadCore();
       const database = ensureDb(dbPath);
       const recycleRoot = assertAllowed(
-        path.join(ctx.dataDir, "recycle"),
+        recycleRootFor(sourcePath),
         "geri dönüşüm",
       );
       const out = await c.moveToRecycle(database, {
@@ -270,7 +416,7 @@ function createCoreHost(emit) {
       const c = await loadCore();
       const database = ensureDb(dbPath);
       const recycleRoot = assertAllowed(
-        path.join(ctx.dataDir, "recycle"),
+        recycleRootFor(sourcePath),
         "geri dönüşüm",
       );
       const wantReal =
@@ -349,6 +495,33 @@ function createCoreHost(emit) {
       return families;
     },
 
+    async planDiskOrganize(dbPath, options = {}) {
+      const c = await loadCore();
+      if (!options.rootPath) throw new Error("Önce bir disk ya da klasör seçin.");
+      await ensureTrustedRoot(options.rootPath);
+      return c.planDiskOrganize(ensureDb(dbPath), {
+        rootPath: options.rootPath,
+        photoSubfolders: options.photoSubfolders,
+      });
+    },
+
+    async applyDiskOrganize(dbPath, options = {}) {
+      const c = await loadCore();
+      return c.applyDiskOrganize(ensureDb(dbPath), options.planId, {
+        confirmPhrase: options.confirmPhrase,
+        assertWriteTarget: (p) => assertAllowed(p, "hedef"),
+        onProgress: (p) => emit({ type: "organize", progress: p }),
+      });
+    },
+
+    async undoDiskOrganize(dbPath, planId) {
+      const c = await loadCore();
+      return c.undoDiskOrganize(ensureDb(dbPath), planId, {
+        assertWriteTarget: (p) => assertAllowed(p, "hedef"),
+        onProgress: (p) => emit({ type: "organize", progress: p }),
+      });
+    },
+
     async listVersions(dbPath) {
       const c = await loadCore();
       return c.listVersionFamilies(ensureDb(dbPath));
@@ -356,4 +529,4 @@ function createCoreHost(emit) {
   };
 }
 
-module.exports = { createCoreHost, configure, loadCore };
+module.exports = { createCoreHost, configure, loadCore, approveRoot };

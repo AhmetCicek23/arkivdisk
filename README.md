@@ -40,7 +40,7 @@ npm run copy:desktop  # Masaüstü\ArkivDisk klasörüne kopyala
 
 ## Sürüm
 
-**v0.3.0** — main-process tarama (ScanBridge spawn yok), örnek klasör UI, progress, drives IPC.
+**v0.3.1** — core ESM bundle (jpeg-js/pngjs/exifr), main-process tarama, örnek klasör UI.
 
 ## Lisans
 

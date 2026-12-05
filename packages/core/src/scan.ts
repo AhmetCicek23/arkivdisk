@@ -1,6 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { shouldSkipByDefault } from "./protected-paths.js";
+import { isAppManagedPath, shouldSkipByDefault } from "./protected-paths.js";
 
 export type ScanStatus = "pending" | "running" | "paused" | "completed" | "error" | "cancelled";
 
@@ -76,7 +76,7 @@ export async function* walkFiles(
 
     for (const entry of entries) {
       const fullPath = path.join(dir, entry.name);
-      if (shouldSkipByDefault(fullPath, protect)) continue;
+      if (shouldSkipByDefault(fullPath, protect) || isAppManagedPath(fullPath)) continue;
 
       if (entry.isDirectory()) {
         if (options.maxDepth === undefined || depth < options.maxDepth) {

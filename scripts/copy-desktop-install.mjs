@@ -76,7 +76,7 @@ ${unpackedNote}
 
 ## Sürüm
 
-v0.3.0 · https://github.com/AhmetCicek23/arkivdisk
+v0.3.1 · https://github.com/AhmetCicek23/arkivdisk
 `;
 
 await writeFile(path.join(desktop, "KURULUM.txt"), readme, "utf8");

@@ -1,8 +1,8 @@
-const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, shell, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { listDrivesLocal } = require("./list-drives-local.cjs");
-const { createCoreHost, configure } = require("./core-host.cjs");
+const { createCoreHost, configure, approveRoot } = require("./core-host.cjs");
 
 /** @type {import('electron').BrowserWindow | null} */
 let mainWindow = null;
@@ -191,6 +191,9 @@ function forwardProgress(event) {
   ) {
     mainWindow.webContents.send("scan:progress", event.progress);
   }
+  if (event?.type === "organize" && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("organize:progress", event.progress);
+  }
 }
 
 function registerIpc() {
@@ -210,6 +213,18 @@ function registerIpc() {
   }));
 
   ipcMain.handle("drives:list", async () => listDrivesLocal());
+
+  ipcMain.handle("dialog:pickFolder", async (_evt, options = {}) => {
+    const win = BrowserWindow.getFocusedWindow() || mainWindow;
+    const res = await dialog.showOpenDialog(win, {
+      title: options.title || "Klasör seçin",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const picked = res.filePaths[0];
+    if (options.approve !== false) approveRoot(picked);
+    return picked;
+  });
 
   ipcMain.handle("settings:defaults", async () => host.getSettings());
 
@@ -296,6 +311,21 @@ function registerIpc() {
   ipcMain.handle("versions:analyze", async () => {
     ensureDataDir();
     return host.analyzeVersions(paths.dbPath);
+  });
+
+  ipcMain.handle("organize:plan", async (_evt, options = {}) => {
+    ensureDataDir();
+    return host.planDiskOrganize(paths.dbPath, options || {});
+  });
+
+  ipcMain.handle("organize:apply", async (_evt, options = {}) => {
+    ensureDataDir();
+    return host.applyDiskOrganize(paths.dbPath, options || {});
+  });
+
+  ipcMain.handle("organize:undo", async (_evt, planId) => {
+    ensureDataDir();
+    return host.undoDiskOrganize(paths.dbPath, planId);
   });
 
   ipcMain.handle("versions:list", async () => {

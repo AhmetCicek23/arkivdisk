@@ -81,10 +81,14 @@ function resolveServiceScript() {
 }
 
 function resolveCoreDist() {
-  if (process.resourcesPath) {
+  // 1) Packaged: resources/core-dist = dist + node_modules (jpeg-js, pngjs, exifr, piexifjs).
+  //    Kendi kendine yeten tek kaynak; asar içine güvenme.
+  if (process.resourcesPath && app?.isPackaged) {
     const packed = path.join(process.resourcesPath, "core-dist");
-    if (fs.existsSync(packed)) return packed;
+    if (fs.existsSync(path.join(packed, "index.js"))) return packed;
   }
+
+  // 2) Geliştirme: tsc dist (bağımlılıklar kök node_modules'tan çözülür)
   return path.join(__dirname, "..", "..", "..", "packages", "core", "dist");
 }
 

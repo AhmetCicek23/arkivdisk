@@ -1,19 +1,19 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export const ONBOARDING_STORAGE_KEY = "arkivdisk.onboarding.dismissed";
 
 const STEPS = [
   {
     title: "ArkivDisk ne işe yarar?",
-    body: "Bağlı diskleri tarar, mükerrer ve benzer dosyaları bulur, arşivleme planını önizler. Amacı güvenli inceleme ve onaylı taşıma/kopyadır.",
+    body: "Bağlı diskleri tarar, birebir aynı ve benzer dosyaları bulur, dosyalarınızı türüne göre düzenlemenize yardımcı olur.",
   },
   {
-    title: "Güvenli akış",
-    body: "Tarama → Mükerrer / benzer inceleme → İşlem planı → Onay. Her adımda ne olacağını görürsünüz; otomatik silme yoktur.",
+    title: "Önce önizleme, sonra onay",
+    body: "Her işlemden önce ne olacağını görürsünüz. Siz onaylamadan hiçbir dosya taşınmaz ya da kopyalanmaz.",
   },
   {
-    title: "Dry-run varsayılan",
-    body: "Varsayılan olarak gerçek yazma yapılmaz. Kullanıcı diskine izinsiz yazılmaz; kalıcı silme ve format kapalıdır. Gerçek sandbox işlemi ayrı onay ister.",
+    title: "Silme yok, geri alma var",
+    body: "Hiçbir dosya otomatik silinmez. Disk düzenlemelerini Geçmiş ekranından geri alabilirsiniz.",
   },
 ] as const;
 
@@ -25,6 +25,20 @@ type Props = {
 export function Onboarding({ open, onClose }: Props) {
   const [step, setStep] = useState(0);
   const [dontShow, setDontShow] = useState(false);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (open) primaryRef.current?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose(dontShow);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose, dontShow]);
 
   if (!open) return null;
 
@@ -32,22 +46,30 @@ export function Onboarding({ open, onClose }: Props) {
   const current = STEPS[step];
 
   return (
-    <div className="onboard-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
-      <div className="onboard">
-        <p className="brand">ArkivDisk · İlk yardım</p>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="onboard-title"
+    >
+      <div className="modal onboard">
+        <p className="brand">ArkivDisk · Hoş geldiniz</p>
         <h2 id="onboard-title">{current.title}</h2>
         <p className="lede">{current.body}</p>
 
         <ol className="onboard-steps" aria-label="Adımlar">
           {STEPS.map((s, i) => (
-            <li key={s.title} className={i === step ? "active" : i < step ? "done" : ""}>
-              <span className="onboard-num">{i + 1}</span>
+            <li
+              key={s.title}
+              className={i === step ? "active" : i < step ? "done" : ""}
+            >
+              <span className="step-num">{i + 1}</span>
               <span>{s.title}</span>
             </li>
           ))}
         </ol>
 
-        <label className="onboard-check">
+        <label className="check">
           <input
             type="checkbox"
             checked={dontShow}
@@ -56,24 +78,42 @@ export function Onboarding({ open, onClose }: Props) {
           Bir daha gösterme
         </label>
 
-        <div className="actions row">
+        <div className="row end">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => onClose(dontShow)}
+          >
+            Kapat
+          </button>
           {step > 0 && (
-            <button type="button" className="btn ghost" onClick={() => setStep((s) => s - 1)}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setStep((s) => s - 1)}
+            >
               Geri
             </button>
           )}
           {!last ? (
-            <button type="button" className="btn" onClick={() => setStep((s) => s + 1)}>
+            <button
+              ref={primaryRef}
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setStep((s) => s + 1)}
+            >
               İleri
             </button>
           ) : (
-            <button type="button" className="btn" onClick={() => onClose(dontShow)}>
+            <button
+              ref={primaryRef}
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onClose(dontShow)}
+            >
               Başla
             </button>
           )}
-          <button type="button" className="btn ghost" onClick={() => onClose(dontShow)}>
-            Kapat
-          </button>
         </div>
       </div>
     </div>

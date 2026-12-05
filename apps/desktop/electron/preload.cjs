@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 const api = {
   getMeta: () => ipcRenderer.invoke("app:getMeta"),
   listDrives: () => ipcRenderer.invoke("drives:list"),
+  pickFolder: (options) => ipcRenderer.invoke("dialog:pickFolder", options || {}),
   getDefaultSettings: () => ipcRenderer.invoke("settings:defaults"),
   startScan: (options) => ipcRenderer.invoke("scan:start", options),
   pauseScan: () => ipcRenderer.invoke("scan:pause"),
@@ -28,6 +29,14 @@ const api = {
   listHistory: (options) => ipcRenderer.invoke("history:list", options || {}),
   analyzeVersions: () => ipcRenderer.invoke("versions:analyze"),
   listVersions: () => ipcRenderer.invoke("versions:list"),
+  planDiskOrganize: (options) => ipcRenderer.invoke("organize:plan", options || {}),
+  applyDiskOrganize: (options) => ipcRenderer.invoke("organize:apply", options || {}),
+  undoDiskOrganize: (planId) => ipcRenderer.invoke("organize:undo", planId),
+  onDiskOrganizeProgress: (handler) => {
+    const listener = (_event, progress) => handler(progress);
+    ipcRenderer.on("organize:progress", listener);
+    return () => ipcRenderer.removeListener("organize:progress", listener);
+  },
   onScanProgress: (handler) => {
     const listener = (_event, progress) => handler(progress);
     ipcRenderer.on("scan:progress", listener);

@@ -13,8 +13,12 @@ files:
   - build/icon.ico
   - build/icon.png
 extraResources:
-  - from: ../../packages/core/dist
+  # esbuild tek dosya ESM (deps gömülü). electron-builder node_modules'i extraResources'tan siler.
+  - from: ../../packages/core/bundle
     to: core-dist
+    filter:
+      - index.js
+      - package.json
   - from: ../../scripts
     to: scripts
     filter:

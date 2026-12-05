@@ -119,6 +119,66 @@ interface VersionFamilyView {
   }>;
 }
 
+/** Diski Düzenle — core: planDiskOrganize / applyDiskOrganize / undoDiskOrganize */
+interface DiskOrganizePlanView {
+  id: string;
+  rootPath: string;
+  createdAt: string;
+  status: string;
+  photoSubfolders: "year-month" | "none";
+  totalScanned: number;
+  moveCount: number;
+  totalBytes: number;
+  renamedCount: number;
+  alreadyOrganizedCount: number;
+  keptInPlaceCount: number;
+  skippedProgramFolders: number;
+  unreadableCount: number;
+  truncated: boolean;
+  categories: Array<{ category: string; count: number; bytes: number }>;
+  folders: Array<{
+    folder: string;
+    category: string;
+    count: number;
+    bytes: number;
+  }>;
+  sample: Array<{
+    sourceRelative: string;
+    targetRelative: string;
+    category: string;
+    sizeBytes: number;
+    renamed: boolean;
+  }>;
+}
+
+interface DiskOrganizeResultView {
+  planId: string;
+  status: string;
+  total: number;
+  moved: number;
+  skipped: number;
+  failed: number;
+  renamed: number;
+  errors: Array<{ path: string; message: string }>;
+  undoable: boolean;
+}
+
+interface DiskOrganizeUndoView {
+  planId: string;
+  status: string;
+  restored: number;
+  conflicts: number;
+  missing: number;
+  failed: number;
+  errors: Array<{ path: string; message: string }>;
+}
+
+interface DiskOrganizeProgressView {
+  done: number;
+  total: number;
+  currentPath?: string;
+}
+
 interface ArkivDiskApi {
   getMeta: () => Promise<{
     name: string;
@@ -202,6 +262,24 @@ interface ArkivDiskApi {
   listHistory: (options?: { limit?: number }) => Promise<HistoryEventView[]>;
   analyzeVersions: () => Promise<VersionFamilyView[]>;
   listVersions: () => Promise<VersionFamilyView[]>;
+  /** IPC "dialog:pickFolder" — işletim sistemi klasör seçicisi; iptalde null. */
+  pickFolder?: (options?: { title?: string }) => Promise<string | null>;
+  /** IPC "organize:plan" → core.planDiskOrganize. Dosyalara dokunmaz. */
+  planDiskOrganize?: (options: {
+    rootPath: string;
+    photoSubfolders?: "year-month" | "none";
+  }) => Promise<DiskOrganizePlanView>;
+  /** IPC "organize:apply" → core.applyDiskOrganize. */
+  applyDiskOrganize?: (payload: {
+    planId: string;
+    confirmPhrase: string;
+  }) => Promise<DiskOrganizeResultView>;
+  /** IPC "organize:undo" → core.undoDiskOrganize. */
+  undoDiskOrganize?: (planId: string) => Promise<DiskOrganizeUndoView>;
+  /** Olay "organize:progress" (uygula/geri al sırasında). */
+  onDiskOrganizeProgress?: (
+    handler: (progress: DiskOrganizeProgressView) => void,
+  ) => () => void;
   onScanProgress: (handler: (progress: ScanProgressView) => void) => () => void;
   onShowHelp?: (
     handler: (payload: { kind?: string }) => void,
