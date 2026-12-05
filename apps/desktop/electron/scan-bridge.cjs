@@ -3,7 +3,6 @@ const path = require("node:path");
 const fs = require("node:fs");
 const readline = require("node:readline");
 const {
-  resolveNodeBinary,
   resolveServiceScript,
   resolveCoreDist,
   listNodeCandidates,
@@ -11,8 +10,8 @@ const {
 
 /**
  * Tarama servisi köprüsü.
- * Kurulu (NSIS) uygulamada aynı ArkivDisk.exe'yi ELECTRON_RUN_AS_NODE ile
- * spawn etmek bazen "ready" vermeden asılıyor → utilityProcess + sistem node yedekleri.
+ * Birincil: Electron utilityProcess + parentPort (stdin: ignore).
+ * Yedek: sistem node + stdio (writeSync ready).
  */
 class ScanBridge {
   constructor() {
@@ -22,6 +21,9 @@ class ScanBridge {
     this.ready = null;
     this.runtimeInfo = null;
     this._starting = null;
+    this._mode = null;
+    this._stdinWrite = null;
+    this._postMessage = null;
   }
 
   onEvent(fn) {
@@ -33,19 +35,18 @@ class ScanBridge {
     for (const fn of this.listeners) fn(event);
   }
 
-  _attachLines(stdout) {
+  _attachStdout(stdout) {
     this.rl = readline.createInterface({ input: stdout });
     this.rl.on("line", (line) => {
       try {
-        const event = JSON.parse(line);
-        this.emit(event);
+        this.emit(JSON.parse(line));
       } catch (err) {
         this.emit({ type: "parse_error", message: String(err), line });
       }
     });
   }
 
-  _waitReady(label, timeoutMs = 12000) {
+  _waitReady(label, timeoutMs = 15000) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         off();
@@ -56,6 +57,9 @@ class ScanBridge {
           clearTimeout(timer);
           off();
           resolve({ ...event, runtime: this.runtimeInfo });
+        }
+        if (event.type === "error" && !this.ready) {
+          // boot error
         }
       });
     });
@@ -68,6 +72,9 @@ class ScanBridge {
       /* ignore */
     }
     this.rl = null;
+    this._stdinWrite = null;
+    this._postMessage = null;
+    this._mode = null;
     if (this.child) {
       try {
         if (typeof this.child.kill === "function") this.child.kill();
@@ -79,7 +86,31 @@ class ScanBridge {
     this.ready = null;
   }
 
-  async _tryUtilityProcess(service, coreDist) {
+  _serviceEnv(coreDist) {
+    const { app } = require("electron");
+    const resources = process.resourcesPath || "";
+    const dataDir = app?.isPackaged
+      ? path.join(app.getPath("userData"), "data")
+      : path.join(__dirname, "..", "..", "..", ".data");
+    const testdata = fs.existsSync(path.join(resources, "testdata"))
+      ? path.join(resources, "testdata")
+      : path.join(__dirname, "..", "..", "..", "testdata");
+    return {
+      ...process.env,
+      DISK_YONETIMI_CORE_DIST: coreDist,
+      DISK_YONETIMI_RESOURCES: resources,
+      DISK_YONETIMI_DATA_DIR: dataDir,
+      DISK_YONETIMI_TESTDATA: testdata,
+    };
+  }
+
+  _workerScript() {
+    const local = path.join(__dirname, "scan-worker.cjs");
+    if (fs.existsSync(local)) return local;
+    return resolveServiceScript();
+  }
+
+  async _tryUtilityProcess(coreDist) {
     let utilityProcess;
     try {
       ({ utilityProcess } = require("electron"));
@@ -90,11 +121,10 @@ class ScanBridge {
       return null;
     }
 
+    const service = this._workerScript();
     const env = {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
-      DISK_YONETIMI_CORE_DIST: coreDist,
-      DISK_YONETIMI_RESOURCES: process.resourcesPath || "",
+      ...this._serviceEnv(coreDist),
+      ARKIVDISK_IPC: "parentPort",
     };
 
     this.runtimeInfo = {
@@ -103,52 +133,49 @@ class ScanBridge {
       coreDist,
       bin: "utilityProcess.fork",
     };
+    this._mode = "utilityProcess";
 
     const child = utilityProcess.fork(service, [], {
-      stdio: ["pipe", "pipe", "pipe"],
+      // Electron: stdin yalnızca ignore
+      stdio: ["ignore", "pipe", "pipe"],
       env,
       serviceName: "arkivdisk-scan",
     });
     this.child = child;
+    this._postMessage = (msg) => child.postMessage(msg);
 
+    child.on("message", (msg) => {
+      if (msg && typeof msg === "object") this.emit(msg);
+    });
     if (child.stderr) {
       child.stderr.on("data", (buf) => {
         this.emit({ type: "stderr", message: buf.toString() });
       });
     }
+    // stdout yedek (eski servis stdio yazarsa)
+    if (child.stdout) this._attachStdout(child.stdout);
+
     child.on("exit", (code) => {
       this.emit({ type: "service_exit", code });
       this.child = null;
       this.rl = null;
       this.ready = null;
       this._starting = null;
+      this._postMessage = null;
     });
 
-    if (!child.stdout) {
-      throw new Error("utilityProcess stdout yok");
-    }
-    this._attachLines(child.stdout);
-    // utilityProcess stdin: child may expose postMessage; for pipe mode use stdin
-    this._stdinWrite = (msg) => {
-      if (child.stdin && child.stdin.write) child.stdin.write(msg);
-      else throw new Error("utilityProcess stdin yazılamıyor");
-    };
-
-    return this._waitReady(
-      `mode=utilityProcess, service=${service}`,
-      10000,
-    );
+    return this._waitReady(`mode=utilityProcess, service=${service}`, 20000);
   }
 
   async _trySpawn(bin, service, coreDist, mode, extraEnv = {}) {
     const env = {
-      ...process.env,
+      ...this._serviceEnv(coreDist),
       ...extraEnv,
-      DISK_YONETIMI_CORE_DIST: coreDist,
-      DISK_YONETIMI_RESOURCES: process.resourcesPath || "",
+      ARKIVDISK_IPC: "stdio",
     };
 
     this.runtimeInfo = { mode, bin, service, coreDist };
+    this._mode = mode;
 
     const child = spawn(bin, [service], {
       stdio: ["pipe", "pipe", "pipe"],
@@ -157,7 +184,9 @@ class ScanBridge {
       cwd: path.dirname(service),
     });
     this.child = child;
-    this._stdinWrite = (msg) => child.stdin.write(msg);
+    this._stdinWrite = (msg) => {
+      child.stdin.write(JSON.stringify(msg) + "\n");
+    };
 
     child.stderr.on("data", (buf) => {
       this.emit({ type: "stderr", message: buf.toString() });
@@ -171,10 +200,11 @@ class ScanBridge {
       this.rl = null;
       this.ready = null;
       this._starting = null;
+      this._stdinWrite = null;
     });
 
-    this._attachLines(child.stdout);
-    return this._waitReady(`mode=${mode}, bin=${bin}`, 10000);
+    this._attachStdout(child.stdout);
+    return this._waitReady(`mode=${mode}, bin=${bin}`, 15000);
   }
 
   async ensureStarted() {
@@ -182,21 +212,33 @@ class ScanBridge {
     if (this._starting) return this._starting;
 
     this._starting = (async () => {
-      const service = resolveServiceScript();
       const coreDist = resolveCoreDist();
-
-      if (!service || !fs.existsSync(service)) {
-        throw new Error(
-          `Tarama servisi bulunamadı (service=${service || "?"}).`,
-        );
-      }
       if (!fs.existsSync(path.join(coreDist, "index.js"))) {
         throw new Error(`core-dist yok: ${coreDist}`);
       }
 
       const attempts = [];
 
-      // 1) Sistem / env / portable node — kurulu ArkivDisk.exe spawn timeout'unu aşar
+      // 1) utilityProcess + parentPort (kurulu/portable birincil)
+      try {
+        const ready = await this._tryUtilityProcess(coreDist);
+        if (ready) {
+          this.ready = Promise.resolve(ready);
+          return ready;
+        }
+      } catch (err) {
+        attempts.push(`utilityProcess: ${err.message}`);
+        this._cleanupChild();
+      }
+
+      // 2) sistem / env node + stdio
+      const service = resolveServiceScript();
+      if (!service || !fs.existsSync(service)) {
+        throw new Error(
+          `Tarama servisi bulunamadı. Denemeler: ${attempts.join(" | ")}`,
+        );
+      }
+
       const candidates = listNodeCandidates().filter(
         (c) => c.mode !== "electron-as-node",
       );
@@ -217,19 +259,7 @@ class ScanBridge {
         }
       }
 
-      // 2) utilityProcess (Electron gömülü; stdin destekliyorsa)
-      try {
-        const ready = await this._tryUtilityProcess(service, coreDist);
-        if (ready) {
-          this.ready = Promise.resolve(ready);
-          return ready;
-        }
-      } catch (err) {
-        attempts.push(`utilityProcess: ${err.message}`);
-        this._cleanupChild();
-      }
-
-      // 3) Son çare: ELECTRON_RUN_AS_NODE (unpacked'te OK; kurulu NSIS'te riskli)
+      // 3) electron-as-node son çare
       const electronCand = listNodeCandidates().find(
         (c) => c.mode === "electron-as-node",
       );
@@ -258,14 +288,17 @@ class ScanBridge {
     try {
       return await this._starting;
     } finally {
-      // ready settled; allow retry after full failure
       if (!this.child) this._starting = null;
     }
   }
 
   async send(cmd, payload = {}) {
     await this.ensureStarted();
-    const message = JSON.stringify({ cmd, ...payload }) + "\n";
+    const message = { cmd, ...payload };
+    if (this._mode === "utilityProcess" && this._postMessage) {
+      this._postMessage(message);
+      return;
+    }
     if (!this._stdinWrite) {
       throw new Error("Tarama servisi stdin hazır değil.");
     }
@@ -301,4 +334,4 @@ class ScanBridge {
   }
 }
 
-module.exports = { ScanBridge, resolveNodeBinary, resolveServiceScript };
+module.exports = { ScanBridge };

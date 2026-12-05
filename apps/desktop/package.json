@@ -1,6 +1,6 @@
 {
   "name": "@arkivdisk/desktop",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "ArkivDisk masaüstü uygulaması",
   "author": "Ahmet Çiçek",
@@ -15,7 +15,7 @@
     "dist": "npm run build && electron-builder --win --config electron-builder.yml"
   },
   "dependencies": {
-    "@arkivdisk/core": "0.2.2",
+    "@arkivdisk/core": "0.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

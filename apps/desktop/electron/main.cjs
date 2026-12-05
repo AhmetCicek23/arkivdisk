@@ -1,12 +1,13 @@
 const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
-const { ScanBridge } = require("./scan-bridge.cjs");
 const { listDrivesLocal } = require("./list-drives-local.cjs");
+const { createCoreHost, configure } = require("./core-host.cjs");
 
 /** @type {import('electron').BrowserWindow | null} */
 let mainWindow = null;
-const bridge = new ScanBridge();
+/** @type {ReturnType<typeof createCoreHost> | null} */
+let host = null;
 
 function resolvePaths() {
   if (app.isPackaged) {
@@ -17,8 +18,10 @@ function resolvePaths() {
       dataDir,
       testdataPath: fs.existsSync(testdataPath)
         ? testdataPath
-        : path.join(dataDir, "testdata"),
+        : path.join(dataDir, "ornek-klasor"),
       dbPath: path.join(dataDir, "arkivdisk.db"),
+      // safe-paths: testdata resources altında; .data için extraRoots
+      projectRoot: process.resourcesPath,
     };
   }
   const projectRoot = path.join(__dirname, "..", "..", "..");
@@ -27,6 +30,7 @@ function resolvePaths() {
     dataDir,
     testdataPath: path.join(projectRoot, "testdata"),
     dbPath: path.join(dataDir, "arkivdisk.db"),
+    projectRoot,
   };
 }
 
@@ -34,6 +38,7 @@ let paths = {
   dataDir: "",
   testdataPath: "",
   dbPath: "",
+  projectRoot: "",
 };
 
 function ensureDataDir() {
@@ -156,10 +161,6 @@ function createWindow() {
     console.error("[ArkivDisk] did-fail-load", { code, desc, url, indexHtml });
   });
 
-  mainWindow.webContents.on("render-process-gone", (_e, details) => {
-    console.error("[ArkivDisk] render-process-gone", details);
-  });
-
   mainWindow.once("ready-to-show", () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
   });
@@ -169,7 +170,6 @@ function createWindow() {
       console.error("[ArkivDisk] loadURL failed", err);
     });
   } else if (!fs.existsSync(indexHtml)) {
-    console.error("[ArkivDisk] index.html missing:", indexHtml);
     mainWindow.loadURL(
       "data:text/html;charset=utf-8," +
         encodeURIComponent(
@@ -183,25 +183,24 @@ function createWindow() {
   }
 }
 
-function forwardToRenderer(channel, payload) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload);
+function forwardProgress(event) {
+  if (
+    event?.type === "progress" &&
+    mainWindow &&
+    !mainWindow.isDestroyed()
+  ) {
+    mainWindow.webContents.send("scan:progress", event.progress);
   }
 }
 
 function registerIpc() {
-  bridge.onEvent((event) => {
-    if (event.type === "progress") {
-      forwardToRenderer("scan:progress", event.progress);
-    } else if (event.type === "stderr") {
-      forwardToRenderer("scan:log", event.message);
-    }
-  });
+  host = createCoreHost(forwardProgress);
 
   ipcMain.handle("app:getMeta", async () => ({
     name: "ArkivDisk",
     version: app.getVersion(),
     testdataPath: paths.testdataPath,
+    sampleFolderLabel: "Örnek klasör",
     dbPath: paths.dbPath,
     safeDefaults: {
       dryRun: true,
@@ -210,278 +209,104 @@ function registerIpc() {
     },
   }));
 
-  ipcMain.handle("drives:list", async () => {
-    // Genel bakış: tarama servisi olmadan doğrudan listele (packaged güvenilir yol)
-    try {
-      return await listDrivesLocal();
-    } catch (localErr) {
-      console.error("[ArkivDisk] listDrivesLocal failed, bridge fallback", localErr);
-      const event = await bridge.request("drives", {}, "drives", 60000);
-      return event.drives;
-    }
-  });
+  ipcMain.handle("drives:list", async () => listDrivesLocal());
 
-  ipcMain.handle("settings:defaults", async () => {
-    // Bridge’e ihtiyaç yok — güvenli varsayılanlar sabit
-    return {
-      language: "tr",
-      theme: "system",
-      dryRun: true,
-      safeMode: true,
-      autoDeleteDuplicates: false,
-      protectSystemFolders: true,
-      autoScanOnAttach: true,
-      defaultTransferMode: "copy",
-      aiEnabled: false,
-      hashAlgorithm: "sha256",
-      similarityThreshold: 10,
-    };
-  });
+  ipcMain.handle("settings:defaults", async () => host.getSettings());
 
   ipcMain.handle("scan:start", async (_evt, options = {}) => {
     ensureDataDir();
-    const rootPath = options.rootPath || paths.testdataPath;
-    await bridge.send("start", {
-      rootPath,
+    return host.startScan({
+      rootPath: options.rootPath || paths.testdataPath,
       dbPath: paths.dbPath,
-      label: options.label || "testdata",
+      label: options.label || "ornek-klasor",
       computeHash: true,
     });
-
-    return await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        off();
-        reject(new Error("Tarama zaman aşımı."));
-      }, 10 * 60 * 1000);
-
-      const off = bridge.onEvent((event) => {
-        if (event.type === "error") {
-          clearTimeout(timeout);
-          off();
-          reject(new Error(event.message || "Tarama hatası"));
-        }
-        if (event.type === "done") {
-          clearTimeout(timeout);
-          off();
-          resolve(event);
-        }
-      });
-    });
   });
 
-  ipcMain.handle("scan:pause", async () => {
-    await bridge.send("pause");
-    return { ok: true };
-  });
-
-  ipcMain.handle("scan:resume", async () => {
-    await bridge.send("resume");
-    return { ok: true };
-  });
-
-  ipcMain.handle("scan:cancel", async () => {
-    await bridge.send("cancel");
-    return { ok: true };
-  });
+  ipcMain.handle("scan:pause", async () => host.pauseScan());
+  ipcMain.handle("scan:resume", async () => host.resumeScan());
+  ipcMain.handle("scan:cancel", async () => host.cancelScan());
 
   ipcMain.handle("duplicates:list", async () => {
     ensureDataDir();
-    const event = await bridge.request(
-      "duplicates",
-      { dbPath: paths.dbPath },
-      "duplicates",
-      30000,
-    );
-    return event.groups;
+    return host.listDuplicates(paths.dbPath);
   });
 
   ipcMain.handle("similar:analyze", async (_evt, options = {}) => {
     ensureDataDir();
-    const event = await bridge.request(
-      "similar:analyze",
-      { dbPath: paths.dbPath, threshold: options.threshold },
-      "similar",
-      120000,
-    );
-    return event.groups;
+    return host.analyzeSimilar(paths.dbPath, options.threshold);
   });
 
   ipcMain.handle("similar:list", async () => {
     ensureDataDir();
-    const event = await bridge.request(
-      "similar:list",
-      { dbPath: paths.dbPath },
-      "similar",
-      30000,
-    );
-    return event.groups;
+    return host.listSimilar(paths.dbPath);
   });
 
   ipcMain.handle("plan:create", async (_evt, options = {}) => {
     ensureDataDir();
-    const targetRoot =
-      options.targetRoot || path.join(paths.dataDir, "preview-target");
-    const event = await bridge.request(
-      "plan:create",
-      {
-        dbPath: paths.dbPath,
-        targetRoot,
-        dryRun: true,
-        defaultAction: options.defaultAction || "copy",
-      },
-      "plan",
-      60000,
-    );
-    return event.plan;
+    return host.createPlan(paths.dbPath, {
+      targetRoot: options.targetRoot || path.join(paths.dataDir, "preview-target"),
+      dryRun: true,
+      defaultAction: options.defaultAction || "copy",
+    });
   });
 
-  ipcMain.handle("plan:approve", async (_evt, planId) => {
-    const event = await bridge.request(
-      "plan:approve",
-      { dbPath: paths.dbPath, planId },
-      "plan",
-      30000,
-    );
-    return event.plan;
-  });
+  ipcMain.handle("plan:approve", async (_evt, planId) =>
+    host.approvePlan(paths.dbPath, planId),
+  );
 
-  ipcMain.handle("plan:execute", async (_evt, planId, options = {}) => {
-    const event = await bridge.request(
-      "plan:execute",
-      {
-        dbPath: paths.dbPath,
-        planId,
-        dryRun: !options.forceRealWrite,
-        forceRealWrite: !!options.forceRealWrite,
-        confirmPhrase: options.confirmPhrase || "",
-      },
-      "plan_executed",
-      120000,
-    );
-    return event;
-  });
+  ipcMain.handle("plan:execute", async (_evt, planId, options = {}) =>
+    host.executePlan(paths.dbPath, planId, options || {}),
+  );
 
   ipcMain.handle("classify:indexed", async () => {
     ensureDataDir();
-    const event = await bridge.request(
-      "classify:indexed",
-      { dbPath: paths.dbPath },
-      "classified_batch",
-      120000,
-    );
-    return event.results;
+    return host.classifyIndexed(paths.dbPath);
   });
 
   ipcMain.handle("recycle:list", async () => {
     ensureDataDir();
-    const event = await bridge.request(
-      "recycle:list",
-      { dbPath: paths.dbPath },
-      "recycle",
-      30000,
-    );
-    return event.items;
+    return host.listRecycle(paths.dbPath);
   });
 
   ipcMain.handle("recycle:preview", async (_evt, sourcePath) => {
     ensureDataDir();
-    const event = await bridge.request(
-      "recycle:preview",
-      {
-        dbPath: paths.dbPath,
-        sourcePath,
-        recycleRoot: path.join(paths.dataDir, "recycle"),
-      },
-      "recycle_preview",
-      30000,
-    );
-    return event;
+    return host.previewRecycle(paths.dbPath, sourcePath);
   });
 
   ipcMain.handle("recycle:move", async (_evt, sourcePath, options = {}) => {
     ensureDataDir();
-    const event = await bridge.request(
-      "recycle:move",
-      {
-        dbPath: paths.dbPath,
-        sourcePath,
-        recycleRoot: path.join(paths.dataDir, "recycle"),
-        forceRealWrite: !!options.forceRealWrite,
-        confirmPhrase: options.confirmPhrase || "",
-      },
-      "recycle_moved",
-      60000,
-    );
-    return event;
+    return host.moveToRecycle(paths.dbPath, sourcePath, options || {});
   });
 
   ipcMain.handle("recycle:restore", async (_evt, itemId, options = {}) => {
     ensureDataDir();
-    const event = await bridge.request(
-      "recycle:restore",
-      {
-        dbPath: paths.dbPath,
-        itemId,
-        forceRealWrite: !!options.forceRealWrite,
-        confirmPhrase: options.confirmPhrase || "",
-      },
-      "recycle_restored",
-      60000,
-    );
-    return event;
+    return host.restoreRecycle(paths.dbPath, itemId, options || {});
   });
 
-  ipcMain.handle("diskLink:evaluate", async (_evt, payload = {}) => {
-    const event = await bridge.request(
-      "disk-link:evaluate",
-      {
-        sources: payload.sources || [],
-        target: payload.target || null,
-        presentDrives: payload.presentDrives || [],
-        wasPausedForDisconnect: !!payload.wasPausedForDisconnect,
-      },
-      "disk_link",
-      15000,
-    );
-    return event.state;
-  });
+  ipcMain.handle("diskLink:evaluate", async (_evt, payload = {}) =>
+    host.evaluateDiskLink(payload || {}),
+  );
 
   ipcMain.handle("history:list", async (_evt, options = {}) => {
     ensureDataDir();
-    const event = await bridge.request(
-      "history:list",
-      { dbPath: paths.dbPath, limit: options.limit ?? 100 },
-      "history",
-      30000,
-    );
-    return event.events;
+    return host.listHistory(paths.dbPath, options.limit ?? 100);
   });
 
   ipcMain.handle("versions:analyze", async () => {
     ensureDataDir();
-    const event = await bridge.request(
-      "versions:analyze",
-      { dbPath: paths.dbPath },
-      "versions",
-      60000,
-    );
-    return event.families;
+    return host.analyzeVersions(paths.dbPath);
   });
 
   ipcMain.handle("versions:list", async () => {
     ensureDataDir();
-    const event = await bridge.request(
-      "versions:list",
-      { dbPath: paths.dbPath },
-      "versions",
-      30000,
-    );
-    return event.families;
+    return host.listVersions(paths.dbPath);
   });
 }
 
 app.whenReady().then(() => {
   paths = resolvePaths();
+  configure(paths);
   ensureDataDir();
   buildAppMenu();
   registerIpc();
@@ -492,6 +317,5 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
-  bridge.send("quit").catch(() => {});
   if (process.platform !== "darwin") app.quit();
 });

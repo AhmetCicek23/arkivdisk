@@ -152,7 +152,7 @@ export function App() {
   const ledes: Record<Tab, string> = {
     dashboard:
       "Salt okunur disk listesi. Kaynak/hedef işaretleme yerel seçimdir — gerçek disk yazma yok.",
-    scan: "Yalnızca testdata taranır. Duraklat / iptal / devam desteklenir.",
+    scan: "Yalnızca örnek klasör taranır. Duraklat / iptal / devam desteklenir.",
     duplicates:
       "Korunacak kopyayı seçin. Silme yok; yalnızca onaylı tercih.",
     similar:
@@ -344,7 +344,7 @@ export function App() {
     try {
       const result = await bridge.startScan({
         rootPath: meta?.testdataPath,
-        label: "testdata",
+        label: "ornek-klasor",
       });
       setProgress(result.progress);
       setScanSummary(
@@ -422,7 +422,7 @@ export function App() {
     const bridge = getApi();
     if (!bridge || !plan) return;
     const ok = window.confirm(
-      "Gerçek kopya yalnızca .data/testdata sandbox hedefine yazılır. Silme yok. Devam?",
+      "Gerçek kopya yalnızca uygulama sandbox hedefine yazılır. Silme yok. Devam?",
     );
     if (!ok) return;
     setBusy(true);
@@ -783,7 +783,7 @@ export function App() {
               onClick={runScan}
               disabled={scanning || !hasApi}
             >
-              Fixture tara
+              Örnek klasörü tara
             </button>
             <button
               type="button"
@@ -842,7 +842,7 @@ export function App() {
               onClick={runScan}
               disabled={scanning || !hasApi}
             >
-              {scanning ? "Taranıyor…" : "Testdata tara"}
+              {scanning ? "Taranıyor…" : "Örnek klasörü tara"}
             </button>
             <button
               type="button"
@@ -871,8 +871,8 @@ export function App() {
           </div>
           {!progress && !scanSummary && (
             <p className="empty">
-              Henüz tarama yok. «Testdata tara» ile güvenli fixture taramasını
-              başlatın.
+              Henüz tarama yok. «Örnek klasörü tara» ile güvenli deneme
+              taramasını başlatın.
             </p>
           )}
           {progress && (
@@ -994,13 +994,13 @@ export function App() {
               onClick={runSimilar}
               disabled={busy || !hasApi}
             >
-              {busy ? "Analiz…" : "dHash analiz (BMP fixture)"}
+              {busy ? "Analiz…" : "Benzer görsel analizi"}
             </button>
             <span className="pill">Otomatik silme yok</span>
           </div>
           {similar.length === 0 && (
             <p className="empty">
-              Benzer grup yok. Testdata içinde BMP fixture tarayıp analiz edin.
+              Benzer grup yok. Önce örnek klasörü tarayıp analiz edin.
             </p>
           )}
           {similar.map((g) => (
@@ -1143,7 +1143,7 @@ export function App() {
           </div>
           {versions.length === 0 && (
             <p className="empty">
-              Sürüm ailesi yok. Önce fixture tarayın, sonra analiz edin.
+              Sürüm ailesi yok. Önce örnek klasörü tarayıp analiz edin.
             </p>
           )}
           {versions.map((fam) => (
@@ -1275,7 +1275,7 @@ export function App() {
 
       <footer className="about">
         <strong>ArkivDisk</strong>
-        {meta?.version ? ` · v${meta.version}` : " · v0.2.2"} — güvenli tarama,
+        {meta?.version ? ` · v${meta.version}` : " · v0.3.0"} — güvenli tarama,
         mükerrer analizi ve onaylı arşiv planı. Dry-run varsayılan; kalıcı silme
         yok.
       </footer>

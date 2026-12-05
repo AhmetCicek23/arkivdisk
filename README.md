@@ -40,7 +40,7 @@ npm run copy:desktop  # Masaüstü\ArkivDisk klasörüne kopyala
 
 ## Sürüm
 
-**v0.2.2** — disk listesi IPC (main-process), paket UI `base: './'`, TR Yardım / onboarding.
+**v0.3.0** — main-process tarama (ScanBridge spawn yok), örnek klasör UI, progress, drives IPC.
 
 ## Lisans
 

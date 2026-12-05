@@ -1,11 +1,11 @@
 /**
- * Tarama servisi — Electron'dan sistem Node ile çalışır (node:sqlite).
- * Stdin: JSON satır komutları. Stdout: JSON satır olayları.
+ * Tarama servisi — utilityProcess (parentPort) veya stdin/stdout JSON.
  * Silme/format yok.
  */
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import fs from "node:fs";
 import readline from "node:readline";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -16,22 +16,34 @@ const core = await import(
   pathToFileURL(path.join(coreDist, "index.js")).href
 );
 
-const TESTDATA = path.join(rootDir, "testdata");
+const TESTDATA =
+  process.env.DISK_YONETIMI_TESTDATA || path.join(rootDir, "testdata");
 
 /** @type {import('../packages/core/dist/index.js').ScanSession | null} */
 let activeSession = null;
 /** @type {import('../packages/core/dist/index.js').AppDatabase | null} */
 let db = null;
 
+const useParentPort = !!process.parentPort;
+
 function send(obj) {
-  process.stdout.write(JSON.stringify(obj) + "\n");
+  if (useParentPort) {
+    process.parentPort.postMessage(obj);
+    return;
+  }
+  // Pipe buffer’da kalmasın (Windows spawn ready timeout)
+  fs.writeSync(1, JSON.stringify(obj) + "\n");
 }
 
-const DATA_DIR = path.join(rootDir, ".data");
+const DATA_DIR =
+  process.env.DISK_YONETIMI_DATA_DIR || path.join(rootDir, ".data");
 
 function assertUnderAllowed(rootPath, label = "yol") {
   const resolved = path.resolve(rootPath);
   const allowedRoots = [path.resolve(TESTDATA), path.resolve(DATA_DIR)];
+  if (process.env.DISK_YONETIMI_DATA_DIR) {
+    allowedRoots.push(path.resolve(process.env.DISK_YONETIMI_DATA_DIR));
+  }
   const ok = allowedRoots.some(
     (allowed) =>
       resolved === allowed ||
@@ -421,19 +433,40 @@ async function handle(msg) {
   }
 }
 
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-send({ type: "ready", testdata: TESTDATA });
-
-for await (const line of rl) {
-  const trimmed = line.trim();
-  if (!trimmed) continue;
+async function onCommand(msg) {
   try {
-    const msg = JSON.parse(trimmed);
     await handle(msg);
   } catch (err) {
     send({
       type: "error",
       message: err instanceof Error ? err.message : String(err),
     });
+  }
+}
+
+send({ type: "ready", testdata: TESTDATA, ipc: useParentPort ? "parentPort" : "stdio" });
+
+if (useParentPort) {
+  process.parentPort.on("message", (event) => {
+    const msg = event && event.data !== undefined ? event.data : event;
+    if (!msg || typeof msg !== "object") return;
+    void onCommand(msg);
+  });
+} else {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    crlfDelay: Infinity,
+  });
+  for await (const line of rl) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      await onCommand(JSON.parse(trimmed));
+    } catch (err) {
+      send({
+        type: "error",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 }
