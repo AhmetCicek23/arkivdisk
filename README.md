@@ -40,7 +40,7 @@ npm run copy:desktop  # Masaüstü\ArkivDisk klasörüne kopyala
 
 ## Sürüm
 
-**v0.2.1** — paket UI yolu düzeltmesi (`base: './'`), TR Yardım menüsü, onboarding.
+**v0.2.2** — disk listesi IPC (main-process), paket UI `base: './'`, TR Yardım / onboarding.
 
 ## Lisans
 

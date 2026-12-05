@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, Menu, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { ScanBridge } = require("./scan-bridge.cjs");
+const { listDrivesLocal } = require("./list-drives-local.cjs");
 
 /** @type {import('electron').BrowserWindow | null} */
 let mainWindow = null;
@@ -210,13 +211,31 @@ function registerIpc() {
   }));
 
   ipcMain.handle("drives:list", async () => {
-    const event = await bridge.request("drives", {}, "drives", 60000);
-    return event.drives;
+    // Genel bakış: tarama servisi olmadan doğrudan listele (packaged güvenilir yol)
+    try {
+      return await listDrivesLocal();
+    } catch (localErr) {
+      console.error("[ArkivDisk] listDrivesLocal failed, bridge fallback", localErr);
+      const event = await bridge.request("drives", {}, "drives", 60000);
+      return event.drives;
+    }
   });
 
   ipcMain.handle("settings:defaults", async () => {
-    const event = await bridge.request("settings", {}, "settings", 15000);
-    return event.settings;
+    // Bridge’e ihtiyaç yok — güvenli varsayılanlar sabit
+    return {
+      language: "tr",
+      theme: "system",
+      dryRun: true,
+      safeMode: true,
+      autoDeleteDuplicates: false,
+      protectSystemFolders: true,
+      autoScanOnAttach: true,
+      defaultTransferMode: "copy",
+      aiEnabled: false,
+      hashAlgorithm: "sha256",
+      similarityThreshold: 10,
+    };
   });
 
   ipcMain.handle("scan:start", async (_evt, options = {}) => {

@@ -3,21 +3,31 @@ const fs = require("node:fs");
 const { app } = require("electron");
 
 /**
- * Tarama servisi için Node çözümlemesi:
- * 1) ELECTRON_RUN_AS_NODE ile Electron ikilisi (gömülü Node / node:sqlite OK)
- * 2) DISK_YONETIMI_NODE env
- * 3) resources/runtime/node/node.exe (opsiyonel portable)
- * 4) sistem node (geliştirme yedek)
+ * Tarama servisi için Node çözümlemesi.
+ * Kurulu NSIS’te aynı ArkivDisk.exe’yi ELECTRON_RUN_AS_NODE ile spawn etmek
+ * zaman aşımına düşebiliyor → aday listesinde sistem node önde.
  */
 function resolveNodeBinary() {
+  const candidates = listNodeCandidates();
+  return candidates[0] || { bin: "node", mode: "path-node" };
+}
+
+function listNodeCandidates() {
+  /** @type {Array<{ bin: string, mode: string, env?: Record<string, string> }>} */
+  const out = [];
+
   if (process.env.DISK_YONETIMI_NODE && fs.existsSync(process.env.DISK_YONETIMI_NODE)) {
-    return { bin: process.env.DISK_YONETIMI_NODE, mode: "env" };
+    out.push({ bin: process.env.DISK_YONETIMI_NODE, mode: "env" });
   }
 
-  // Paketlenmiş veya electron.exe — ELECTRON_RUN_AS_NODE ile çalıştır
-  const execPath = process.execPath;
-  if (/electron/i.test(execPath) || app?.isPackaged) {
-    return { bin: execPath, mode: "electron-as-node", env: { ELECTRON_RUN_AS_NODE: "1" } };
+  const systemNodes = [
+    "C:\\Program Files\\nodejs\\node.exe",
+    "C:\\Program Files (x86)\\nodejs\\node.exe",
+  ];
+  for (const bin of systemNodes) {
+    if (fs.existsSync(bin)) {
+      out.push({ bin, mode: "system-node" });
+    }
   }
 
   const portable = path.join(
@@ -27,25 +37,42 @@ function resolveNodeBinary() {
     "node.exe",
   );
   if (fs.existsSync(portable)) {
-    return { bin: portable, mode: "portable-node" };
+    out.push({ bin: portable, mode: "portable-node" });
   }
 
-  const system = "C:\\Program Files\\nodejs\\node.exe";
-  if (fs.existsSync(system)) {
-    return { bin: system, mode: "system-node" };
+  // En sonda: Electron ikilisi (unpacked / electron.exe için iyi; kurulu exe'te riskli)
+  const execPath = process.execPath;
+  if (/electron/i.test(execPath) || app?.isPackaged) {
+    out.push({
+      bin: execPath,
+      mode: "electron-as-node",
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    });
   }
 
-  return { bin: "node", mode: "path-node" };
+  if (out.length === 0) {
+    out.push({ bin: "node", mode: "path-node" });
+  }
+  return out;
 }
 
 function resolveServiceScript() {
   const candidates = [];
+  // Packaged: ELECTRON_RUN_AS_NODE / utilityProcess için CJS giriş önce
   if (process.resourcesPath) {
-    candidates.push(path.join(process.resourcesPath, "scripts", "scan-service.mjs"));
-    candidates.push(path.join(process.resourcesPath, "scripts", "scan-service-entry.cjs"));
+    candidates.push(
+      path.join(process.resourcesPath, "scripts", "scan-service-entry.cjs"),
+    );
+    candidates.push(
+      path.join(process.resourcesPath, "scripts", "scan-service.mjs"),
+    );
   }
-  candidates.push(path.join(__dirname, "..", "..", "..", "scripts", "scan-service.mjs"));
-  candidates.push(path.join(__dirname, "..", "..", "..", "scripts", "scan-service-entry.cjs"));
+  candidates.push(
+    path.join(__dirname, "..", "..", "..", "scripts", "scan-service-entry.cjs"),
+  );
+  candidates.push(
+    path.join(__dirname, "..", "..", "..", "scripts", "scan-service.mjs"),
+  );
 
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
@@ -63,6 +90,7 @@ function resolveCoreDist() {
 
 module.exports = {
   resolveNodeBinary,
+  listNodeCandidates,
   resolveServiceScript,
   resolveCoreDist,
 };

@@ -26,6 +26,50 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+const PHASE_TR: Record<string, string> = {
+  walk: "Dosyalar taranıyor",
+  index: "İndeksleniyor",
+  hash: "Hash hesaplanıyor",
+  done: "Tamamlandı",
+};
+
+function scanProgressPercent(p: ScanProgressView | null): {
+  pct: number;
+  indeterminate: boolean;
+  label: string;
+} {
+  if (!p) {
+    return { pct: 0, indeterminate: true, label: "Hazırlanıyor…" };
+  }
+  if (p.status === "paused") {
+    return {
+      pct:
+        p.phase === "hash" && p.filesSeen > 0
+          ? Math.round((p.hashed / p.filesSeen) * 100)
+          : Math.min(90, p.filesSeen),
+      indeterminate: p.phase !== "hash" || p.filesSeen === 0,
+      label: "Duraklatıldı",
+    };
+  }
+  if (p.phase === "done" || p.status === "completed") {
+    return { pct: 100, indeterminate: false, label: "Tamamlandı" };
+  }
+  if (p.phase === "hash" && p.filesSeen > 0) {
+    const pct = Math.min(99, Math.round((p.hashed / p.filesSeen) * 100));
+    return {
+      pct,
+      indeterminate: false,
+      label: `Hash ${p.hashed} / ${p.filesSeen} (%${pct})`,
+    };
+  }
+  // walk / index — toplam bilinmiyor
+  return {
+    pct: Math.min(85, 8 + (p.filesSeen % 80)),
+    indeterminate: true,
+    label: `${PHASE_TR[p.phase] || p.phase} · ${p.filesSeen} dosya`,
+  };
+}
+
 const TABS: Array<[Tab, string]> = [
   ["dashboard", "Genel bakış"],
   ["scan", "Tarama"],
@@ -71,6 +115,7 @@ export function App() {
     }>
   >([]);
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [sourceIds, setSourceIds] = useState<string[]>([]);
   const [targetId, setTargetId] = useState<string | null>(null);
   const [linkState, setLinkState] = useState<DiskLinkStateView | null>(null);
@@ -155,21 +200,41 @@ export function App() {
       return;
     }
     startTransition(async () => {
-      try {
-        setError(null);
-        const [m, list] = await Promise.all([
-          bridge.getMeta(),
-          bridge.listDrives(),
-        ]);
+      setError(null);
+      const metaResult = await Promise.allSettled([bridge.getMeta()]);
+      const drivesResult = await Promise.allSettled([bridge.listDrives()]);
+
+      if (metaResult[0].status === "fulfilled") {
+        const m = metaResult[0].value;
         setMeta({
           name: m.name,
           version: m.version,
           testdataPath: m.testdataPath,
           dbPath: m.dbPath,
         });
-        setDrives(list);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+      }
+
+      if (drivesResult[0].status === "fulfilled") {
+        setDrives(drivesResult[0].value);
+      } else {
+        const raw =
+          drivesResult[0].reason instanceof Error
+            ? drivesResult[0].reason.message
+            : String(drivesResult[0].reason);
+        setError(
+          raw.includes("drives:list") || raw.includes("invoking remote")
+            ? "Disk listesi alınamadı. «Diskleri yenile» ile tekrar deneyin. (Güvenli mod; yazma yok.)"
+            : raw,
+        );
+      }
+
+      if (
+        metaResult[0].status === "rejected" &&
+        drivesResult[0].status === "rejected"
+      ) {
+        setError(
+          "Uygulama köprüsü hazır değil. Uygulamayı yeniden başlatın veya Yardım’a bakın.",
+        );
       }
     });
   };
@@ -266,6 +331,15 @@ export function App() {
     setScanning(true);
     setScanSummary(null);
     setError(null);
+    setProgress({
+      sessionId: "",
+      status: "running",
+      filesSeen: 0,
+      bytesSeen: 0,
+      hashed: 0,
+      phase: "walk",
+      errors: [],
+    });
     setTab("scan");
     try {
       const result = await bridge.startScan({
@@ -288,6 +362,7 @@ export function App() {
     const bridge = getApi();
     if (!bridge) return;
     setBusy(true);
+    setBusyLabel("Benzer görseller analiz ediliyor…");
     setError(null);
     try {
       const groups = await bridge.analyzeSimilar({ threshold: 10 });
@@ -297,6 +372,7 @@ export function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -304,6 +380,7 @@ export function App() {
     const bridge = getApi();
     if (!bridge) return;
     setBusy(true);
+    setBusyLabel("İşlem planı oluşturuluyor…");
     setError(null);
     setPlanMsg(null);
     try {
@@ -316,6 +393,7 @@ export function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -323,6 +401,7 @@ export function App() {
     const bridge = getApi();
     if (!bridge || !plan) return;
     setBusy(true);
+    setBusyLabel("Dry-run çalışıyor…");
     setError(null);
     try {
       await bridge.approvePlan(plan.id);
@@ -335,6 +414,7 @@ export function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -346,6 +426,7 @@ export function App() {
     );
     if (!ok) return;
     setBusy(true);
+    setBusyLabel("Sandbox kopya çalışıyor…");
     setError(null);
     try {
       await bridge.approvePlan(plan.id);
@@ -363,6 +444,7 @@ export function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -370,6 +452,7 @@ export function App() {
     const bridge = getApi();
     if (!bridge) return;
     setBusy(true);
+    setBusyLabel("Sınıflandırma çalışıyor…");
     try {
       const results = await bridge.classifyIndexed();
       setClassifications(results);
@@ -381,6 +464,7 @@ export function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
 
@@ -494,6 +578,7 @@ export function App() {
     const bridge = getApi();
     if (!bridge) return;
     setBusy(true);
+    setBusyLabel("Sürüm aileleri analiz ediliyor…");
     try {
       const families = await bridge.analyzeVersions();
       setVersions(families);
@@ -503,8 +588,11 @@ export function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      setBusyLabel(null);
     }
   };
+
+  const scanBar = scanProgressPercent(progress);
 
   const closeOnboarding = (dontShowAgain: boolean) => {
     if (dontShowAgain) dismissOnboarding();
@@ -599,6 +687,22 @@ export function App() {
         </p>
       )}
       {planMsg && tab !== "plan" && <p className="ok-msg">{planMsg}</p>}
+
+      {busy && busyLabel && (
+        <aside className="progress-panel" aria-live="polite">
+          <div className="progress-head">
+            <strong>{busyLabel}</strong>
+            <span className="muted">Çalışıyor…</span>
+          </div>
+          <div
+            className="progress-track indeterminate"
+            role="progressbar"
+            aria-valuetext={busyLabel}
+          >
+            <div className="progress-fill" />
+          </div>
+        </aside>
+      )}
 
       {tab === "dashboard" && (
         <section className="drives" aria-label="Bağlı diskler">
@@ -774,12 +878,37 @@ export function App() {
           {progress && (
             <article className="drive">
               <div className="drive-head">
-                <h2>Durum: {progress.status}</h2>
-                <span className="muted">Faz: {progress.phase}</span>
+                <h2>
+                  {PHASE_TR[progress.phase] || progress.phase}
+                  {progress.status === "paused" ? " (duraklatıldı)" : ""}
+                </h2>
+                <span className="muted">
+                  {scanBar.indeterminate
+                    ? scanBar.label
+                    : `%${scanBar.pct}`}
+                </span>
+              </div>
+              <div
+                className={`progress-track ${scanBar.indeterminate ? "indeterminate" : ""}`}
+                role="progressbar"
+                aria-valuenow={scanBar.indeterminate ? undefined : scanBar.pct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuetext={scanBar.label}
+              >
+                <div
+                  className="progress-fill"
+                  style={
+                    scanBar.indeterminate
+                      ? undefined
+                      : { width: `${scanBar.pct}%` }
+                  }
+                />
               </div>
               <p className="meta-line">
-                Dosya {progress.filesSeen} · Hash {progress.hashed} ·{" "}
-                {formatBytes(progress.bytesSeen)}
+                {scanBar.label} · Dosya {progress.filesSeen} · Hash{" "}
+                {progress.hashed} · {formatBytes(progress.bytesSeen)}
+                {scanning ? " · canlı" : ""}
               </p>
               {progress.currentPath && (
                 <p className="path">{progress.currentPath}</p>
@@ -1146,7 +1275,7 @@ export function App() {
 
       <footer className="about">
         <strong>ArkivDisk</strong>
-        {meta?.version ? ` · v${meta.version}` : " · v0.2.1"} — güvenli tarama,
+        {meta?.version ? ` · v${meta.version}` : " · v0.2.2"} — güvenli tarama,
         mükerrer analizi ve onaylı arşiv planı. Dry-run varsayılan; kalıcı silme
         yok.
       </footer>
